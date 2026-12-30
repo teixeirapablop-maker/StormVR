@@ -29,8 +29,10 @@
 - [x] Negotiate/announce preview codec and target cadence with `stream_info`.
 - [x] Display measured receive FPS in the Android preview.
 - [ ] Validate real-time preview on the target phone and measure throughput / latency.
-- [ ] Add Windows H.264 hardware/software encoder pipeline (not implemented yet).
-- [ ] Add Android MediaCodec decoder, adaptive bitrate, and reconnect handling.
+- [x] Add optional Windows Media Foundation H.264 encoder pipeline via FFmpeg `h264_mf` (FFmpeg runtime is not bundled).
+- [x] Add Android MediaCodec H.264 decoder rendering to SurfaceView.
+- [ ] Validate end-to-end H.264 playback on the target Windows PC and Android phone.
+- [ ] Add adaptive bitrate, latency measurement, and reconnect handling.
 
 ## Milestone 3 — VR experience
 - [x] Basic side-by-side duplicate preview (alpha; not true stereoscopic depth).
