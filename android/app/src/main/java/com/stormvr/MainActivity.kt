@@ -55,6 +55,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var socket: WebSocket? = null
     private var paired = false
     private var streamFrame by mutableStateOf<Bitmap?>(null)
+    private var streamLeftEye by mutableStateOf<Bitmap?>(null)
+    private var streamRightEye by mutableStateOf<Bitmap?>(null)
+    private var streamLayout by mutableStateOf("mono")
     private var receivedFrames by mutableIntStateOf(0)
     private var streamCodec by mutableStateOf("JPEG")
     private var streamFps by mutableFloatStateOf(0f)
@@ -88,7 +91,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, streamCodec, streamFps, immersiveActive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamFps, immersiveActive,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
@@ -153,6 +156,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             streamCodec = info.optString("codec", "jpeg").uppercase()
                             streamWidth = info.optInt("width", 640).coerceIn(160, 1920)
                             streamHeight = info.optInt("height", 360).coerceIn(90, 1080)
+                            streamLayout = if (streamCodec == "JPEG" && info.optString("layout", "mono") == "side_by_side") "side_by_side" else "mono"
                             connection = "Conectado • vídeo $streamCodec"
                         }
                     }
@@ -182,11 +186,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
                 if (codec != 1) return
                 val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset) ?: return
+                val layout = streamLayout
+                val eyeWidth = bitmap.width / 2
+                val leftEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, 0, 0, eyeWidth, bitmap.height) else null
+                val rightEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, eyeWidth, 0, bitmap.width - eyeWidth, bitmap.height) else null
                 val now = android.os.SystemClock.elapsedRealtime()
                 val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
                     1000f / (now - lastFrameAtMs).toFloat() else streamFps
                 runOnUiThread {
                     streamFrame = bitmap
+                    streamLeftEye = leftEye
+                    streamRightEye = rightEye
                     receivedFrames += 1
                     if (measuredFps > 0f) streamFps = measuredFps
                     lastFrameAtMs = now
@@ -257,6 +267,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         pendingH264.clear()
         paired = false
         streamFrame = null
+        streamLeftEye = null
+        streamRightEye = null
+        streamLayout = "mono"
         receivedFrames = 0
         socket?.close(1000, "User disconnected")
         socket = null
@@ -354,7 +367,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 @Composable
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
-    streamFrame: Bitmap?, receivedFrames: Int, streamCodec: String, streamFps: Float, immersive: Boolean,
+    streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
+    receivedFrames: Int, streamCodec: String, streamFps: Float, immersive: Boolean,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
@@ -401,8 +415,10 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(streamFrame.asImageBitmap(), "Olho esquerdo", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
-                    Image(streamFrame.asImageBitmap(), "Olho direito", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                    val left = if (streamLayout == "side_by_side") streamLeftEye else streamFrame
+                    val right = if (streamLayout == "side_by_side") streamRightEye else streamFrame
+                    if (left != null) Image(left.asImageBitmap(), "Olho esquerdo", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                    if (right != null) Image(right.asImageBitmap(), "Olho direito", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -473,13 +489,13 @@ private fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Image(
-                                bitmap = streamFrame.asImageBitmap(),
+                                bitmap = (if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame).asImageBitmap(),
                                 contentDescription = "Imagem para o olho esquerdo",
                                 modifier = Modifier.weight(1f).height(190.dp),
                                 contentScale = ContentScale.Fit
                             )
                             Image(
-                                bitmap = streamFrame.asImageBitmap(),
+                                bitmap = (if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame).asImageBitmap(),
                                 contentDescription = "Imagem para o olho direito",
                                 modifier = Modifier.weight(1f).height(190.dp),
                                 contentScale = ContentScale.Fit
@@ -493,7 +509,7 @@ private fun HomeScreen(
                             contentScale = ContentScale.Fit
                         )
                     }
-                    Text("$receivedFrames quadros • ${streamFps.roundToInt()} FPS • $streamCodec", color = Color.Gray, fontSize = 10.sp)
+                    Text("$receivedFrames quadros • ${streamFps.roundToInt()} FPS • $streamCodec • ${if (streamLayout == "side_by_side") "estéreo SBS" else "2D duplicado"}", color = Color.Gray, fontSize = 10.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = viewMode == "normal", onClick = { viewMode = "normal" }, label = { Text("Normal") })
                         FilterChip(selected = viewMode == "vr", onClick = { viewMode = "vr" }, label = { Text("VR • 2 olhos") })
