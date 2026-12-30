@@ -18,7 +18,9 @@
 - [ ] Validate pairing and live tracking on a physical Android phone and Windows PC.
 - [x] Prefer Android Rotation Vector orientation sensor when available; gyroscope integration remains fallback.
 - [x] Add manual yaw/pitch recenter calibration.
-- [ ] Add reconnect handling and monotonic timestamps.
+- [x] Add Android bounded-backoff WebSocket reconnect with explicit pairing replay after unexpected disconnects.
+- [x] Add app-level ping/pong heartbeat and stale-connection detection.
+- [x] Stop reconnect attempts after explicit disconnect or rejected pairing.
 - [ ] Add stronger session authentication and encrypted transport before public release.
 
 ## Milestone 2 — Desktop streaming
@@ -32,7 +34,8 @@
 - [x] Add optional Windows Media Foundation H.264 encoder pipeline via FFmpeg `h264_mf` (FFmpeg runtime is not bundled).
 - [x] Add Android MediaCodec H.264 decoder rendering to SurfaceView.
 - [ ] Validate end-to-end H.264 playback on the target Windows PC and Android phone.
-- [ ] Add adaptive bitrate, latency measurement, and reconnect handling.
+- [x] Add bounded reconnect recovery and connection heartbeat (alpha; device validation pending).
+- [ ] Add measured network latency telemetry and adaptive bitrate for H.264.
 
 ## Milestone 3 — VR experience
 - [x] Basic side-by-side duplicate preview (alpha; not true stereoscopic depth).
@@ -120,3 +123,13 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Display discovered PC address and let the user populate the manual IP field.
 - [x] Keep six-digit pairing as a separate explicit security step; discovery does not disclose credentials.
 - [ ] Validate discovery over Wi-Fi and Android USB tethering on physical devices and test Windows Firewall behavior.
+
+
+## Connection recovery milestone (alpha)
+- [x] Android automatically retries an unexpected WebSocket disconnect using bounded exponential backoff and jitter.
+- [x] Reconnection repeats the six-digit pairing handshake; the host does not bypass authentication.
+- [x] Android sends periodic application-level heartbeat pings; Windows returns pongs.
+- [x] Android detects stale connections and enters the reconnect path.
+- [x] Explicit disconnect and rejected pairing disable automatic retries.
+- [ ] Validate Wi-Fi and USB drop/recovery behavior on the actual Android phone and Windows PC, including host restart and temporary signal loss.
+- [ ] Measure reconnection time and verify that old video/audio streams stop cleanly under repeated network changes.
