@@ -205,6 +205,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var h264Surface: Surface? = null
     private var streamWidth = 640
     private var streamHeight = 360
+    // JPEG is opaque; RGB_565 halves decoded pixel storage versus ARGB_8888.
+    private val jpegDecodeOptions = BitmapFactory.Options().apply {
+        inPreferredConfig = Bitmap.Config.RGB_565
+        inDither = true
+        inScaled = false
+    }
     private val pendingH264 = ArrayDeque<Pair<ByteArray, Long>>()
     private val videoHandler = Handler(Looper.getMainLooper())
     private var pendingJpegFrame: Pair<Bitmap, Pair<Bitmap?, Bitmap?>>? = null
@@ -467,7 +473,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     return
                 }
                 if (codec != 1) return
-                val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset) ?: return
+                val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset, jpegDecodeOptions) ?: return
                 val layout = streamLayout
                 val eyeWidth = bitmap.width / 2
                 val leftEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, 0, 0, eyeWidth, bitmap.height) else null
