@@ -86,18 +86,8 @@ class HandTrackingCameraController(
         modelExecutor.execute {
             try {
                 val model = File(appContext.filesDir, "hand_landmarker.task")
-                if (!model.exists() || model.length() < 1_000_000L) {
-                    status("Baixando modelo de mão (uma única vez)…")
-                    val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 12000
-                        readTimeout = 20000
-                        requestMethod = "GET"
-                    }
-                    try {
-                        connection.inputStream.use { input ->
-                            model.outputStream().buffered().use { output -> input.copyTo(output) }
-                        }
-                    } finally { connection.disconnect() }
+                if (!model.exists() || model.length() < MIN_MODEL_BYTES) {
+                    downloadModelAtomically(model)
                 }
                 val gpuLandmarker = runCatching { createLandmarker(model, Delegate.GPU) }
                 landmarker = gpuLandmarker.getOrElse { gpuError ->
@@ -113,6 +103,58 @@ class HandTrackingCameraController(
             } catch (error: Exception) {
                 status("Não foi possível preparar o modelo: ${error.message ?: "erro"}")
             }
+        }
+    }
+
+    /**
+     * Download to a temporary file and only publish it after a complete HTTP
+     * response has been written and validated. A failed download never leaves
+     * a truncated model that the next launch mistakes for a valid asset.
+     */
+    private fun downloadModelAtomically(model: File) {
+        status("Baixando modelo de mão (uma única vez)…")
+        val temporary = File(appContext.filesDir, "${model.name}.download")
+        temporary.delete()
+        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 20000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+        }
+        try {
+            val response = connection.responseCode
+            if (response != HttpURLConnection.HTTP_OK) {
+                throw IllegalStateException("servidor do modelo respondeu HTTP $response")
+            }
+            val expectedBytes = connection.contentLengthLong
+            if (expectedBytes in 1 until MIN_MODEL_BYTES) {
+                throw IllegalStateException("arquivo do modelo muito pequeno")
+            }
+            var written = 0L
+            connection.inputStream.buffered().use { input ->
+                temporary.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        written += count
+                    }
+                    output.flush()
+                }
+            }
+            if (written < MIN_MODEL_BYTES || (expectedBytes > 0 && written != expectedBytes)) {
+                throw IllegalStateException("download incompleto (${written} bytes)")
+            }
+            if (model.exists() && !model.delete()) {
+                throw IllegalStateException("não foi possível substituir o modelo antigo")
+            }
+            if (!temporary.renameTo(model)) {
+                throw IllegalStateException("não foi possível finalizar o arquivo do modelo")
+            }
+        } finally {
+            connection.disconnect()
+            temporary.delete()
         }
     }
 
@@ -256,6 +298,7 @@ class HandTrackingCameraController(
 
     companion object {
         private const val TAG = "StormVRHandTracking"
+        private const val MIN_MODEL_BYTES = 1_000_000L
         private const val MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
     }
 }
