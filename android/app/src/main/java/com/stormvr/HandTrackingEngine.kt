@@ -1,0 +1,140 @@
+package com.stormvr
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Low-latency hand-to-view controller.
+ *
+ * Input coordinates are normalized camera coordinates (0..1). Call from the
+ * camera inference callback, not from the UI thread. A small velocity lead
+ * compensates for camera/inference/display latency; adaptive One Euro filtering
+ * suppresses jitter while keeping fast hand movements responsive.
+ */
+class HandTrackingEngine(
+    private val horizontalRangeDegrees: Float = 58f,
+    private val verticalRangeDegrees: Float = 42f,
+    private val deadZone: Float = 0.018f,
+    private val predictionSeconds: Float = 0.018f,
+    private val minimumConfidence: Float = 0.55f
+) {
+    data class Orientation(val yaw: Float, val pitch: Float)
+
+    private class OneEuroFilter(
+        private val minCutoff: Float = 2.4f,
+        private val beta: Float = 0.075f,
+        private val derivativeCutoff: Float = 1.0f
+    ) {
+        private var initialized = false
+        private var lastTime = 0L
+        private var lastRaw = 0f
+        private var filtered = 0f
+        private var filteredDerivative = 0f
+
+        fun reset() {
+            initialized = false
+            lastTime = 0L
+            lastRaw = 0f
+            filtered = 0f
+            filteredDerivative = 0f
+        }
+
+        fun update(value: Float, timestampNanos: Long): Float {
+            if (!initialized || timestampNanos <= lastTime) {
+                initialized = true
+                lastTime = timestampNanos
+                lastRaw = value
+                filtered = value
+                filteredDerivative = 0f
+                return value
+            }
+
+            val dt = ((timestampNanos - lastTime) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+            val derivative = (value - lastRaw) / dt
+            val derivativeAlpha = smoothingAlpha(derivativeCutoff, dt)
+            filteredDerivative += derivativeAlpha * (derivative - filteredDerivative)
+
+            // Higher hand speed raises the cutoff, reducing lag during fast movement.
+            val cutoff = minCutoff + beta * abs(filteredDerivative)
+            val alpha = smoothingAlpha(cutoff, dt)
+            filtered += alpha * (value - filtered)
+
+            lastRaw = value
+            lastTime = timestampNanos
+            return filtered
+        }
+
+        private fun smoothingAlpha(cutoff: Float, dt: Float): Float {
+            val tau = 1f / (2f * Math.PI.toFloat() * max(0.001f, cutoff))
+            return 1f / (1f + tau / dt)
+        }
+    }
+
+    private val xFilter = OneEuroFilter()
+    private val yFilter = OneEuroFilter()
+    private var neutralX = 0.5f
+    private var neutralY = 0.5f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastTimestamp = 0L
+    private var hasSample = false
+
+    @Synchronized
+    fun update(x: Float, y: Float, confidence: Float, timestampNanos: Long): Orientation? {
+        if (confidence < minimumConfidence || !x.isFinite() || !y.isFinite()) return null
+        if (timestampNanos <= 0L) return null
+
+        val safeX = x.coerceIn(0f, 1f)
+        val safeY = y.coerceIn(0f, 1f)
+        if (!hasSample || lastTimestamp == 0L || timestampNanos - lastTimestamp > 250_000_000L) {
+            lastX = safeX
+            lastY = safeY
+            lastTimestamp = timestampNanos
+            hasSample = true
+            return orientationFor(safeX, safeY)
+        }
+
+        val dt = ((timestampNanos - lastTimestamp) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+        val vx = ((safeX - lastX) / dt).coerceIn(-4f, 4f)
+        val vy = ((safeY - lastY) / dt).coerceIn(-4f, 4f)
+        lastX = safeX
+        lastY = safeY
+        lastTimestamp = timestampNanos
+
+        val lead = predictionSeconds.coerceIn(0f, 0.035f)
+        val predictedX = (safeX + vx * lead).coerceIn(0f, 1f)
+        val predictedY = (safeY + vy * lead).coerceIn(0f, 1f)
+        val filteredX = xFilter.update(predictedX, timestampNanos)
+        val filteredY = yFilter.update(predictedY, timestampNanos)
+        return orientationFor(filteredX, filteredY)
+    }
+
+    @Synchronized
+    fun recenter(x: Float = lastX, y: Float = lastY) {
+        neutralX = x.coerceIn(0f, 1f)
+        neutralY = y.coerceIn(0f, 1f)
+    }
+
+    @Synchronized
+    fun reset() {
+        xFilter.reset()
+        yFilter.reset()
+        hasSample = false
+        lastTimestamp = 0L
+        lastX = 0f
+        lastY = 0f
+        neutralX = 0.5f
+        neutralY = 0.5f
+    }
+
+    private fun orientationFor(x: Float, y: Float): Orientation {
+        var dx = x - neutralX
+        var dy = y - neutralY
+        if (abs(dx) < deadZone) dx = 0f
+        if (abs(dy) < deadZone) dy = 0f
+        val yaw = ((dx / 0.5f) * horizontalRangeDegrees).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees)
+        val pitch = ((-dy / 0.5f) * verticalRangeDegrees).coerceIn(-verticalRangeDegrees, verticalRangeDegrees)
+        return Orientation(yaw, pitch)
+    }
+}
