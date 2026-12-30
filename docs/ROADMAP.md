@@ -3,16 +3,21 @@
 ## Milestone 0 — Repository foundation
 - [x] Repository structure and architecture notes.
 - [x] Versioned control protocol draft.
-- [x] Android Gradle project and first launcher screen.
-- [x] Windows .NET desktop shell.
+- [x] Android Gradle project and launcher / pairing screen.
+- [x] Windows .NET desktop host shell.
 - [x] CI workflows for Android and Windows builds.
-- [ ] Confirm both CI builds pass.
+- [x] Android debug APK build validated in GitHub Actions.
+- [x] Windows desktop build validated in GitHub Actions.
 
 ## Milestone 1 — Pairing and tracking
-- [ ] Wi-Fi discovery and explicit pairing.
-- [ ] Gyroscope calibration and stable orientation fusion.
-- [ ] Fake Gyroscope touch controls.
-- [ ] Timestamped quaternion tracking messages.
+- [x] Android WebSocket client and six-digit pairing request.
+- [x] Windows LAN WebSocket host (direct TCP listener; no HTTP URL ACL).
+- [x] Fake Gyroscope touch input.
+- [x] Gyroscope input and timestamped quaternion messages (alpha implementation).
+- [x] Basic host-side quaternion validation.
+- [ ] Validate pairing and live tracking on a physical Android phone and Windows PC.
+- [ ] Add stable sensor fusion, calibration, reconnect handling, and monotonic timestamps.
+- [ ] Add stronger session authentication and encrypted transport before public release.
 
 ## Milestone 2 — Desktop streaming
 - [ ] Windows display capture.
@@ -29,7 +34,7 @@
 ## Milestone 4 — Connectivity and release
 - [ ] USB transport.
 - [ ] Windows installer.
-- [ ] Android APK packaging.
+- [ ] Android APK release packaging.
 - [ ] Testing on the actual phone and Shinecon headset.
 
-Only mark runtime features complete after implementation and validation on target hardware.
+Only mark runtime features complete after implementation and validation on target hardware. A successful CI build proves compilation, not device-to-device behavior.
