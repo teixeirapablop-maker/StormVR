@@ -17,7 +17,8 @@
 - [x] Basic host-side quaternion validation.
 - [ ] Validate pairing and live tracking on a physical Android phone and Windows PC.
 - [x] Prefer Android Rotation Vector orientation sensor when available; gyroscope integration remains fallback.
-- [ ] Add sensor calibration, reconnect handling, and monotonic timestamps.
+- [x] Add manual yaw/pitch recenter calibration.
+- [ ] Add reconnect handling and monotonic timestamps.
 - [ ] Add stronger session authentication and encrypted transport before public release.
 
 ## Milestone 2 — Desktop streaming
@@ -33,7 +34,11 @@
 - [x] IPD adjustment control (visual alignment only; requires optical calibration).
 - [x] Immersive fullscreen VR viewer (Android system bars hidden; CI validation pending).
 - [x] Selectable immersive backdrop presets (Space, Cinema, Mountains, Aurora; static environment alpha).
-- [ ] Head-tracked 360° environments with panorama assets and horizon stabilization.
+- [x] Head orientation drives the 360° procedural panorama renderer (CI build passed; device validation pending).
+- [x] Recenter head direction to a user-defined forward view.
+- [x] Remap orientation and gyro axes for the current display rotation.
+- [ ] Add horizon stabilization and validate axis direction / recenter behavior on the Shinecon phone.
+- [ ] Support user-provided equirectangular 360° panorama assets.
 - [ ] True stereoscopic rendering with separate eye views and lens distortion correction.
 - [ ] Spatial audio foundation.
 
@@ -43,6 +48,6 @@
 - [ ] Android APK release packaging.
 - [ ] Testing on the actual phone and Shinecon headset.
 
-The current Android head-tracking path uses Rotation Vector when available and falls back to gyroscope integration; device-specific calibration and drift validation remain outstanding.
+The Android head-tracking path remaps Rotation Vector orientation to the active display rotation, offers manual recentering, and falls back to remapped gyroscope integration. Device-specific axis direction, horizon stability, and drift still require physical validation.
 
 Only mark runtime features complete after implementation and validation on target hardware. A successful CI build proves compilation, not device-to-device behavior.
