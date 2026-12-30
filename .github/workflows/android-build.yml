@@ -1,4 +1,4 @@
-name: Android validation
+name: Android build and APK packaging
 on:
   push:
     paths: ["android/**", ".github/workflows/android-build.yml"]
@@ -10,10 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Prepare Android SDK
         shell: bash
         run: |
@@ -26,13 +28,36 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+
+      - name: Build installable Android APK
         working-directory: android
         run: gradle assembleDebug --stacktrace
+
+      - name: Verify and package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          mkdir -p artifacts
+          cp "$APK" artifacts/StormVR.apk
+          SDK_TOOLS="$(find "$ANDROID_HOME/build-tools" -name apkanalyzer -type f | sort -V | tail -n 1)"
+          if [ -n "$SDK_TOOLS" ]; then
+            "$SDK_TOOLS" manifest application-id artifacts/StormVR.apk | grep -Fx "com.stormvr"
+            "$SDK_TOOLS" manifest version-name artifacts/StormVR.apk | grep -Fx "0.2.0"
+          fi
+          sha256sum artifacts/StormVR.apk | tee artifacts/SHA256SUMS.txt
+          ls -lh artifacts/StormVR.apk
+
       - uses: actions/upload-artifact@v4
         with:
-          name: StormVR-Android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: StormVR-Android-APK
+          path: |
+            artifacts/StormVR.apk
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
