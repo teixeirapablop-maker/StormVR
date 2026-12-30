@@ -67,6 +67,12 @@ The current Android implementation integrates gyroscope angular velocity into a 
 
 Discovery, capabilities negotiation, session start/stop, heartbeat, stream metadata, and structured errors are planned but not implemented.
 
+## USB tethering transport (Windows + Android alpha)
+
+USB connectivity reuses the exact same WebSocket endpoint and message protocol as Wi-Fi; no second video/audio protocol is introduced. The Windows listener binds to `IPAddress.Any` on TCP port 8765, so it accepts connections arriving through an active Android USB-tethering/RNDIS network adapter. The Windows companion enumerates active IPv4 adapters and displays Wi-Fi and USB/RNDIS addresses separately, refreshing the list every two seconds. On Android, enable the system setting commonly named **USB tethering / Compartilhamento USB** after connecting the phone to the PC, then enter the Windows USB/RNDIS IPv4 address and the normal six-digit pairing code in StormVR.
+
+This is USB networking (RNDIS), not USB serial and not ADB port forwarding. The app cannot silently enable Android tethering. Adapter names vary by phone and Windows driver; an adapter not identified by its name/description may appear under “OUTRAS REDES”. If USB tethering is unavailable, use the displayed Wi-Fi address. USB/RNDIS discovery and end-to-end pairing still require physical validation on the target phone and Windows machine.
+
 ## USB and media
 
 USB will use the same logical message contract through a separate transport adapter. Video transport and codec negotiation will be designed separately after latency and device compatibility testing.
