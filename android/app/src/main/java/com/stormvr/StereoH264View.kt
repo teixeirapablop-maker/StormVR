@@ -1,0 +1,199 @@
+package com.stormvr
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.roundToInt
+
+/**
+ * Single H.264 decode surface rendered as two independently warped eye viewports.
+ * SBS input is cropped per eye; mono input is duplicated without inventing depth.
+ */
+internal class StereoH264View(
+    context: Context,
+    private val videoWidth: Int,
+    private val videoHeight: Int,
+    private val onSurfaceReady: (Surface) -> Unit,
+    private val onSurfaceGone: () -> Unit
+) : GLSurfaceView(context), SurfaceTexture.OnFrameAvailableListener {
+
+    private val renderer = StereoRenderer()
+    private val framePending = AtomicBoolean(false)
+    private var decoderSurface: Surface? = null
+    private var decoderTexture: SurfaceTexture? = null
+
+    init {
+        setEGLContextClientVersion(2)
+        setRenderer(renderer)
+        renderMode = RENDERMODE_CONTINUOUSLY
+        preserveEGLContextOnPause = true
+    }
+
+    fun setLayout(sideBySide: Boolean) { renderer.sideBySide = sideBySide }
+    fun setLensStrength(value: Float) { renderer.lensStrength = value.coerceIn(0f, 0.35f) }
+    fun setIpd(value: Float) { renderer.ipd = value.coerceIn(48f, 72f) }
+
+    override fun onFrameAvailable(surfaceTexture: SurfaceTexture?) {
+        framePending.set(true)
+        requestRender()
+    }
+
+    override fun onDetachedFromWindow() {
+        onSurfaceGone()
+        decoderSurface?.release()
+        decoderSurface = null
+        decoderTexture?.setOnFrameAvailableListener(null)
+        decoderTexture?.release()
+        decoderTexture = null
+        super.onDetachedFromWindow()
+    }
+
+    private inner class StereoRenderer : GLSurfaceView.Renderer {
+        @Volatile var sideBySide = false
+        @Volatile var lensStrength = 0.12f
+        @Volatile var ipd = 64f
+        private var program = 0
+        private var textureId = 0
+        private var surfaceTexture: SurfaceTexture? = null
+        private var positionHandle = 0
+        private var uvHandle = 0
+        private var samplerHandle = 0
+        private var eyeOffsetHandle = 0
+        private var eyeScaleHandle = 0
+        private var warpHandle = 0
+        private var vertices: FloatBuffer? = null
+        private var viewWidth = 1
+        private var viewHeight = 1
+        private val transform = FloatArray(16)
+
+        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            val vertex = compile(GLES20.GL_VERTEX_SHADER, """
+                attribute vec2 aPosition;
+                attribute vec2 aUv;
+                varying vec2 vUv;
+                void main() { vUv = aUv; gl_Position = vec4(aPosition, 0.0, 1.0); }
+            """.trimIndent())
+            val fragment = compile(GLES20.GL_FRAGMENT_SHADER, """
+                #extension GL_OES_EGL_image_external : require
+                precision mediump float;
+                varying vec2 vUv;
+                uniform samplerExternalOES uVideo;
+                uniform float uEyeOffset;
+                uniform float uEyeScale;
+                uniform float uWarp;
+                void main() {
+                    vec2 p = (vUv - vec2(0.5)) * 2.0;
+                    float r2 = dot(p, p);
+                    vec2 warped = vec2(0.5) + p * (0.5 + uWarp * r2 * 0.5);
+                    if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                    } else {
+                        vec2 sampleUv = vec2(uEyeOffset + warped.x * uEyeScale, warped.y);
+                        gl_FragColor = texture2D(uVideo, sampleUv);
+                    }
+                }
+            """.trimIndent())
+            program = GLES20.glCreateProgram()
+            GLES20.glAttachShader(program, vertex)
+            GLES20.glAttachShader(program, fragment)
+            GLES20.glLinkProgram(program)
+            val status = IntArray(1)
+            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+            check(status[0] == GLES20.GL_TRUE) { GLES20.glGetProgramInfoLog(program) }
+
+            positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+            uvHandle = GLES20.glGetAttribLocation(program, "aUv")
+            samplerHandle = GLES20.glGetUniformLocation(program, "uVideo")
+            eyeOffsetHandle = GLES20.glGetUniformLocation(program, "uEyeOffset")
+            eyeScaleHandle = GLES20.glGetUniformLocation(program, "uEyeScale")
+            warpHandle = GLES20.glGetUniformLocation(program, "uWarp")
+
+            val data = floatArrayOf(
+                -1f, -1f, 0f, 1f,
+                 1f, -1f, 1f, 1f,
+                -1f,  1f, 0f, 0f,
+                 1f,  1f, 1f, 0f
+            )
+            vertices = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
+                .asFloatBuffer().apply { put(data); position(0) }
+
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            textureId = ids[0]
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+            val st = SurfaceTexture(textureId)
+            st.setDefaultBufferSize(videoWidth.coerceAtLeast(2), videoHeight.coerceAtLeast(2))
+            st.setOnFrameAvailableListener(this@StereoH264View)
+            surfaceTexture = st
+            val output = Surface(st)
+            decoderTexture = st
+            decoderSurface = output
+            post { onSurfaceReady(output) }
+        }
+
+        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+            viewWidth = width.coerceAtLeast(2)
+            viewHeight = height.coerceAtLeast(2)
+        }
+
+        override fun onDrawFrame(gl: GL10?) {
+            if (framePending.compareAndSet(true, false)) {
+                try { surfaceTexture?.updateTexImage(); surfaceTexture?.getTransformMatrix(transform) }
+                catch (_: RuntimeException) { }
+            }
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            GLES20.glUseProgram(program)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+            GLES20.glUniform1i(samplerHandle, 0)
+            GLES20.glUniform1f(warpHandle, lensStrength)
+            val buffer = vertices ?: return
+            buffer.position(0)
+            GLES20.glEnableVertexAttribArray(positionHandle)
+            GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 16, buffer)
+            buffer.position(2)
+            GLES20.glEnableVertexAttribArray(uvHandle)
+            GLES20.glVertexAttribPointer(uvHandle, 2, GLES20.GL_FLOAT, false, 16, buffer)
+
+            val inset = (((ipd - 48f) / 24f) * viewWidth * 0.035f).roundToInt().coerceAtMost(viewWidth / 10)
+            val eyeWidth = ((viewWidth - inset * 2) / 2).coerceAtLeast(1)
+            val scale = if (sideBySide) 0.5f else 1f
+            GLES20.glViewport(inset, 0, eyeWidth, viewHeight)
+            GLES20.glUniform1f(eyeOffsetHandle, 0f)
+            GLES20.glUniform1f(eyeScaleHandle, scale)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+            GLES20.glViewport(inset + eyeWidth, 0, eyeWidth, viewHeight)
+            GLES20.glUniform1f(eyeOffsetHandle, if (sideBySide) 0.5f else 0f)
+            GLES20.glUniform1f(eyeScaleHandle, scale)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(positionHandle)
+            GLES20.glDisableVertexAttribArray(uvHandle)
+        }
+
+        private fun compile(type: Int, source: String): Int {
+            val shader = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(shader, source)
+            GLES20.glCompileShader(shader)
+            val status = IntArray(1)
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+            check(status[0] == GLES20.GL_TRUE) { GLES20.glGetShaderInfoLog(shader) }
+            return shader
+        }
+    }
+}
