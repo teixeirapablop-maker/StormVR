@@ -30,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
@@ -86,31 +87,31 @@ private fun createOpticalCalibrationBitmap(): Bitmap {
     return bitmap
 }
 
-/** Approximate barrel pre-warp for a phone headset's optical lenses. */
+/** Cached barrel pre-warp. The expensive inverse lens map is rebuilt only when
+ * the bitmap, viewport size, or optical calibration changes—not on every frame.
+ */
 @Composable
 private fun LensCorrectedEye(
     bitmap: Bitmap, strength: Float, k1: Float, k2: Float, p1: Float, p2: Float,
     centerX: Float, centerY: Float, modifier: Modifier = Modifier
 ) {
-    Canvas(modifier) {
+    val amount = strength.coerceIn(0f, 0.35f)
+    val radial1 = k1.coerceIn(-0.35f, 0.35f)
+    val radial2 = k2.coerceIn(-0.20f, 0.20f)
+    val tangent1 = p1.coerceIn(-0.08f, 0.08f)
+    val tangent2 = p2.coerceIn(-0.08f, 0.08f)
+    val cx = (0.5f + centerX.coerceIn(-0.12f, 0.12f)) * 2f
+    val cy = (0.5f + centerY.coerceIn(-0.12f, 0.12f)) * 2f
+    androidx.compose.foundation.layout.Box(modifier.drawWithCache {
         val mesh = 40
         val vertices = FloatArray((mesh + 1) * (mesh + 1) * 2)
         var index = 0
-        val amount = strength.coerceIn(0f, 0.35f)
-        val radial1 = k1.coerceIn(-0.35f, 0.35f)
-        val radial2 = k2.coerceIn(-0.20f, 0.20f)
-        val tangent1 = p1.coerceIn(-0.08f, 0.08f)
-        val tangent2 = p2.coerceIn(-0.08f, 0.08f)
-        val cx = (0.5f + centerX.coerceIn(-0.12f, 0.12f)) * 2f
-        val cy = (0.5f + centerY.coerceIn(-0.12f, 0.12f)) * 2f
         for (row in 0..mesh) {
             val ny = row.toFloat() / mesh
             for (column in 0..mesh) {
                 val nx = column.toFloat() / mesh
                 val sourceX = nx * 2f - cx
                 val sourceY = ny * 2f - cy
-                // Invert the shader's output-to-source mapping so the bitmap mesh
-                // produces the same pre-warp direction as the H.264 fragment shader.
                 var outputX = sourceX
                 var outputY = sourceY
                 repeat(5) {
@@ -126,15 +127,16 @@ private fun LensCorrectedEye(
             }
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        drawContext.canvas.nativeCanvas.apply {
-            save()
-            clipRect(0f, 0f, size.width, size.height)
-            drawBitmapMesh(bitmap, mesh, mesh, vertices, 0, null, 0, paint)
-            restore()
+        onDrawBehind {
+            drawContext.canvas.nativeCanvas.apply {
+                save()
+                clipRect(0f, 0f, size.width, size.height)
+                drawBitmapMesh(bitmap, mesh, mesh, vertices, 0, null, 0, paint)
+                restore()
+            }
         }
-    }
+    })
 }
-
 
 class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var sensors: SensorManager
