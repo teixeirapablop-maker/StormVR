@@ -184,7 +184,7 @@ public sealed class MainForm : Form
                                 if (encoder is not null)
                                 {
                                     await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", width, height, bitrateKbps = initialProfile.BitrateKbps, targetFps = 12 }, token);
-                                    _ = StreamDesktopH264(socket, token, encoder, jpegSettings, width, height);
+                                    _ = StreamDesktopH264(socket, token, encoder, jpegSettings, width, height, initialProfile);
                                 }
                                 else
                                 {
@@ -413,10 +413,10 @@ public sealed class MainForm : Form
             ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, bitrateKbps: bitrateKbps, onAccessUnit: sender);
     }
 
-    private async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight)
+    private async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight, (int Width, int Height, int BitrateKbps, int FrameIntervalMs, StreamQuality Quality) initialProfile)
     {
         FfmpegH264Encoder? encoder = initialEncoder;
-        var active = settings.SnapshotH264(sourceWidth, sourceHeight);
+        var active = initialProfile;
         try
         {
             while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
