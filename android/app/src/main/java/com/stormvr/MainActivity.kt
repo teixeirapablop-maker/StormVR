@@ -1,6 +1,7 @@
 package com.stormvr
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.hardware.Sensor
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var isImmersive by mutableStateOf(false)
     private var lastSensorTimestamp = 0L
     private var hasRotationVector = false
+    private var previousRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,6 +87,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun setImmersiveMode(enabled: Boolean) {
+        if (enabled && !isImmersive) {
+            previousRequestedOrientation = requestedOrientation
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else if (!enabled && isImmersive) {
+            requestedOrientation = previousRequestedOrientation
+        }
         isImmersive = enabled
         window.decorView.systemUiVisibility = if (enabled) {
             (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
