@@ -10,6 +10,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -104,7 +106,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var h264Surface: Surface? = null
     private var streamWidth = 640
     private var streamHeight = 360
-    private val pendingH264 = ArrayDeque<ByteArray>()
+    private val pendingH264 = ArrayDeque<Pair<ByteArray, Long>>()
+    private val videoHandler = Handler(Looper.getMainLooper())
+    private var pendingJpegFrame: Pair<Bitmap, Pair<Bitmap?, Bitmap?>>? = null
+    private var pendingJpegRunnable: Runnable? = null
     private var hasGyro by mutableStateOf(false)
     private var mode by mutableStateOf("gyro")
     private var yaw by mutableFloatStateOf(0f)
@@ -214,9 +219,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
                 val codec = if (framed) packet[4].toInt() and 0xff else 1
                 val offset = if (framed) 16 else 0
+                val senderTimestampMs = if (framed) java.nio.ByteBuffer.wrap(packet, 8, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).long else System.currentTimeMillis()
                 if (codec == 2) {
                     val accessUnit = packet.copyOfRange(offset, packet.size)
-                    handleH264AccessUnit(accessUnit)
+                    handleH264AccessUnit(accessUnit, senderTimestampMs)
                     val now = android.os.SystemClock.elapsedRealtime()
                     val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
                         1000f / (now - lastFrameAtMs).toFloat() else streamFps
@@ -239,13 +245,26 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
                     1000f / (now - lastFrameAtMs).toFloat() else streamFps
                 runOnUiThread {
-                    streamFrame = bitmap
-                    streamLeftEye = leftEye
-                    streamRightEye = rightEye
-                    receivedFrames += 1
-                    if (measuredFps > 0f) streamFps = measuredFps
-                    lastFrameAtMs = now
-                    streamCodec = "JPEG"
+                    pendingJpegFrame = Pair(bitmap, Pair(leftEye, rightEye))
+                    if (pendingJpegRunnable == null) {
+                        val delayMs = ((MediaTimeline.toElapsedRealtimeNanos(senderTimestampMs) - android.os.SystemClock.elapsedRealtimeNanos()) / 1_000_000L).coerceIn(0L, 200L)
+                        val update = Runnable {
+                            val frame = pendingJpegFrame
+                            pendingJpegFrame = null
+                            pendingJpegRunnable = null
+                            if (frame != null) {
+                                streamFrame = frame.first
+                                streamLeftEye = frame.second.first
+                                streamRightEye = frame.second.second
+                                receivedFrames += 1
+                                if (measuredFps > 0f) streamFps = measuredFps
+                                lastFrameAtMs = android.os.SystemClock.elapsedRealtime()
+                                streamCodec = "JPEG"
+                            }
+                        }
+                        pendingJpegRunnable = update
+                        videoHandler.postDelayed(update, delayMs)
+                    }
                 }
                 sendStreamFeedback(webSocket, measuredFps)
             }
@@ -278,14 +297,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     @Synchronized
-    private fun handleH264AccessUnit(accessUnit: ByteArray) {
+    private fun handleH264AccessUnit(accessUnit: ByteArray, senderTimestampMs: Long) {
         val decoder = h264Decoder
         if (decoder != null) {
-            runCatching { decoder.decode(accessUnit) }
+            runCatching { decoder.decode(accessUnit, senderTimestampMs) }
                 .onFailure { runOnUiThread { connection = "Erro no decoder H.264: ${it.message}" } }
         } else {
             if (pendingH264.size >= 8) pendingH264.removeFirst()
-            pendingH264.addLast(accessUnit)
+            pendingH264.addLast(Pair(accessUnit, senderTimestampMs))
         }
     }
 
@@ -296,7 +315,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         h264Decoder = H264SurfaceDecoder(surface, streamWidth, streamHeight)
         while (pendingH264.isNotEmpty()) {
             val packet = pendingH264.removeFirst()
-            runCatching { h264Decoder?.decode(packet) }
+            runCatching { h264Decoder?.decode(packet.first, packet.second) }
         }
     }
 
@@ -309,6 +328,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun disconnectHost() {
         pcmAudioPlayer.stop()
+        pendingJpegRunnable?.let { videoHandler.removeCallbacks(it) }
+        pendingJpegRunnable = null
+        pendingJpegFrame = null
         onVideoSurfaceDestroyed()
         pendingH264.clear()
         paired = false
