@@ -147,7 +147,11 @@ private fun LensCorrectedEye(
 
 class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var sensors: SensorManager
-    private val http = OkHttpClient()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .pingInterval(15, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
     private var socket: WebSocket? = null
     private var paired = false
     private var reconnectEnabled = false
@@ -161,6 +165,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var hasRttSample = false
     private val reconnectHandler = Handler(Looper.getMainLooper())
     private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val connectionAttemptHandler = Handler(Looper.getMainLooper())
+    private val connectionAttemptTimeout = Runnable {
+        val pending = socket
+        if (reconnectEnabled && !paired && pending != null) {
+            connection = "Tempo de conexão esgotado • tentando novamente"
+            pending.cancel()
+        }
+    }
     private val reconnectRunnable = Runnable {
         reconnectScheduled = false
         if (reconnectEnabled && socket == null) openHostSocket()
@@ -174,8 +186,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 active.close(4000, "Heartbeat timeout")
                 return
             }
-            active.send(JSONObject().put("version", 1).put("type", "connection_ping")
+            val sent = active.send(JSONObject().put("version", 1).put("type", "connection_ping")
                 .put("timestampMs", now).toString())
+            if (!sent) {
+                active.cancel()
+                return
+            }
             heartbeatHandler.postDelayed(this, 2500L)
         }
     }
@@ -398,8 +414,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     if (socket !== webSocket) return@runOnUiThread
                     when (type) {
                         "pair_approved" -> {
+                            connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
                             paired = true
                             reconnectAttempt = 0
+                            lastFrameAtMs = 0L
+                            lastFeedbackAtMs = 0L
+                            videoBytesSinceFeedback = 0L
+                            streamFps = 0f
                             lastPongAtMs = android.os.SystemClock.elapsedRealtime()
                             smoothedRttMs = 0f
                             rttJitterMs = 0f
@@ -436,6 +457,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         "connection_ping" -> webSocket.send(JSONObject().put("version", 1).put("type", "connection_pong")
                             .put("timestampMs", message.optLong("timestampMs", 0L)).toString())
                         "pair_rejected" -> {
+                            connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
                             paired = false
                             reconnectEnabled = false
                             reconnectHandler.removeCallbacks(reconnectRunnable)
@@ -499,6 +521,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 runOnUiThread { handleSocketLost(webSocket, "Conexão encerrada • tentando novamente") }
             }
         })
+        connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
+        connectionAttemptHandler.postDelayed(connectionAttemptTimeout, 12000L)
     }
 
     /** Reject malformed or unexpectedly huge JPEG payloads before allocating the pixel buffer. */
@@ -597,6 +621,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         if (socket !== webSocket) return
         socket = null
         paired = false
+        connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
         heartbeatHandler.removeCallbacks(heartbeatRunnable)
         clockSyncHandler.removeCallbacks(clockSyncRunnable)
         clockSyncSocket = null
@@ -613,6 +638,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         streamRightEye = null
         streamLayout = "mono"
         receivedFrames = 0
+        lastFrameAtMs = 0L
+        lastFeedbackAtMs = 0L
+        videoBytesSinceFeedback = 0L
+        streamFps = 0f
         if (!reconnectEnabled) {
             connection = "PC não conectado"
             return
@@ -700,6 +729,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         reconnectIp = ""
         reconnectCode = ""
         reconnectHandler.removeCallbacks(reconnectRunnable)
+        connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
         heartbeatHandler.removeCallbacks(heartbeatRunnable)
         clockSyncHandler.removeCallbacks(clockSyncRunnable)
         clockSyncSocket = null
