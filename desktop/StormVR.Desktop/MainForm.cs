@@ -15,6 +15,7 @@ public sealed class MainForm : Form
 {
     private const int Port = 8765;
     private const string Route = "/stormvr/";
+    private static readonly SemaphoreSlim SocketSendGate = new(1, 1);
     private readonly Label _status;
     private readonly Label _address;
     private readonly Label _pairCode;
@@ -157,7 +158,7 @@ public sealed class MainForm : Form
                                     packet[4] = 2;
                                     BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                                     Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
-                                    await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                                    await SendBinary(socket, packet, token);
                                 }) ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, onAccessUnit: async accessUnit =>
                                 {
                                     if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open) return;
@@ -196,6 +197,7 @@ public sealed class MainForm : Form
                                 await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, source = _steamVrMirrorEnabled ? "steamvr_mirror_window" : "desktop", targetFps = 12, maxWidth = 960 }, token);
                                 _ = StreamDesktop(socket, token, jpegSettings, _steamVrMirrorEnabled);
                             }
+                            _ = StreamDesktopAudio(socket, token);
                         }
                     }
                     else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
@@ -482,10 +484,31 @@ public sealed class MainForm : Form
             item.TryGetDouble(out value) && double.IsFinite(value);
     }
 
-    private static Task Send(WebSocket socket, object message, CancellationToken token)
+    private async Task StreamDesktopAudio(WebSocket socket, CancellationToken token)
+    {
+        try
+        {
+            using var capture = new DesktopAudioCapture(packet => SendBinary(socket, packet, token));
+            SetTracking("Áudio do PC ativo • WASAPI loopback • PCM 16-bit");
+            await Task.Delay(Timeout.Infinite, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { SetStatus($"Áudio do PC indisponível: {ex.Message}"); }
+    }
+
+    private static async Task SendBinary(WebSocket socket, byte[] packet, CancellationToken token)
+    {
+        await SocketSendGate.WaitAsync(token);
+        try { await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token); }
+        finally { SocketSendGate.Release(); }
+    }
+
+    private static async Task Send(WebSocket socket, object message, CancellationToken token)
     {
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message));
-        return socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token);
+        await SocketSendGate.WaitAsync(token);
+        try { await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token); }
+        finally { SocketSendGate.Release(); }
     }
 
     private void SetStatus(string value)
