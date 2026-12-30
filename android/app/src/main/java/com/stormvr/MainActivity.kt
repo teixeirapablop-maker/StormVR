@@ -286,6 +286,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var handTrackingStatus by mutableStateOf("Câmera ainda não iniciada")
     private var handTrackingLatencyMs by mutableIntStateOf(0)
     private var handTrackingFps by mutableIntStateOf(0)
+    private var handHorizontalRange by mutableFloatStateOf(58f)
+    private var handVerticalRange by mutableFloatStateOf(42f)
+    private var handInvertHorizontal by mutableStateOf(false)
+    private var handInvertVertical by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -300,6 +304,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
                 HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive, handTrackingStatus, handTrackingLatencyMs, handTrackingFps,
+                    handHorizontalRange, handVerticalRange, handInvertHorizontal, handInvertVertical,
+                    onHandCalibrationChange = { horizontal, vertical, invertX, invertY ->
+                        handHorizontalRange = horizontal
+                        handVerticalRange = vertical
+                        handInvertHorizontal = invertX
+                        handInvertVertical = invertY
+                        handTrackingEngine.configure(horizontal, vertical, invertX, invertY)
+                    },
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
@@ -913,6 +925,8 @@ private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String, discoveredIp: String, discoveryStatus: String,
     streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
     receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean, handTrackingStatus: String, handTrackingLatencyMs: Int, handTrackingFps: Int,
+    handHorizontalRange: Float, handVerticalRange: Float, handInvertHorizontal: Boolean, handInvertVertical: Boolean,
+    onHandCalibrationChange: (Float, Float, Boolean, Boolean) -> Unit,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
@@ -925,6 +939,16 @@ private fun HomeScreen(
 ) {
     val appContext = LocalContext.current
     val opticsPrefs = remember(appContext) { appContext.getSharedPreferences("stormvr_optics_shinecon", Context.MODE_PRIVATE) }
+    val handPrefs = remember(appContext) { appContext.getSharedPreferences("stormvr_hand_calibration", Context.MODE_PRIVATE) }
+    var handHorizontal by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("horizontal_range", 58f)) }
+    var handVertical by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("vertical_range", 42f)) }
+    var handInvertX by remember(handPrefs) { mutableStateOf(handPrefs.getBoolean("invert_x", false)) }
+    var handInvertY by remember(handPrefs) { mutableStateOf(handPrefs.getBoolean("invert_y", false)) }
+    LaunchedEffect(handHorizontal, handVertical, handInvertX, handInvertY) {
+        handPrefs.edit().putFloat("horizontal_range", handHorizontal).putFloat("vertical_range", handVertical)
+            .putBoolean("invert_x", handInvertX).putBoolean("invert_y", handInvertY).apply()
+        onHandCalibrationChange(handHorizontal, handVertical, handInvertX, handInvertY)
+    }
     var ip by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf("normal") }
@@ -1237,9 +1261,19 @@ private fun HomeScreen(
                     Text("YAW ${yaw.roundToInt()}°    PITCH ${pitch.roundToInt()}°", color = Violet, fontWeight = FontWeight.Bold)
                     Text(when (mode) { "gyro" -> "Mova o celular para olhar ao redor"; "hand" -> handTrackingStatus; else -> "Arraste aqui para simular o movimento" }, color = Color.Gray, fontSize = 12.sp)
                     if (mode == "hand") {
-                        AndroidView(factory = { context -> PreviewView(context).also { onHandPreviewCreated(it, appContext as LifecycleOwner) } }, modifier = Modifier.fillMaxWidth().height(120.dp))
+                        AndroidView(factory = { context -> PreviewView(context).also { it.scaleType = PreviewView.ScaleType.FIT_CENTER; onHandPreviewCreated(it, appContext as LifecycleOwner) } }, modifier = Modifier.fillMaxWidth().height(120.dp))
                         Text("Mostre a palma da mão à câmera traseira. O processamento é local.", color = Color.Gray, fontSize = 11.sp)
                         Text(if (handTrackingLatencyMs > 0) "Resposta: ${handTrackingLatencyMs} ms • ${handTrackingFps} FPS • pinça para recentralizar" else "Aguardando primeira medição • pinça para recentralizar", color = Violet, fontSize = 11.sp)
+                        Text("CALIBRAÇÃO DO MOVIMENTO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text("Sensibilidade horizontal: ${handHorizontal.roundToInt()}°", color = Color.LightGray, fontSize = 10.sp)
+                        Slider(value = handHorizontal, onValueChange = { handHorizontal = it }, valueRange = 20f..100f)
+                        Text("Sensibilidade vertical: ${handVertical.roundToInt()}°", color = Color.LightGray, fontSize = 10.sp)
+                        Slider(value = handVertical, onValueChange = { handVertical = it }, valueRange = 15f..75f)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = handInvertX, onClick = { handInvertX = !handInvertX }, label = { Text("Inverter horizontal") })
+                            FilterChip(selected = handInvertY, onClick = { handInvertY = !handInvertY }, label = { Text("Inverter vertical") })
+                        }
+                        TextButton(onClick = { handHorizontal = 58f; handVertical = 42f; handInvertX = false; handInvertY = false }) { Text("RESTAURAR CALIBRAÇÃO", color = Violet, fontSize = 10.sp) }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
