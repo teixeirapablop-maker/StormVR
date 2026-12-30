@@ -111,3 +111,7 @@ When the source desktop is already displaying Side-by-Side stereo content, enabl
 In the Android immersive viewer, the lens calibration panel now provides separate horizontal and vertical center offsets for the left and right eye. Adjust one eye at a time while viewing a centered calibration grid or high-contrast target; use small changes and stop if eye strain or discomfort occurs. The reset control restores neutral optical centers, 64 mm IPD, and 12% radial strength. These values are session-local and are not yet saved per headset; the correct calibration has to be verified on the actual Shinecon optics.
 
 The immersive viewer's **GRADE ÓPTICA** toggle replaces the video with a grid, concentric ring, and center cross rendered inside the same OpenGL shader path as the video. This is useful for inspecting per-eye centering and distortion; return to **VÍDEO** to resume the stream. The calibration profile is saved locally on the Android device and restored at the next launch.
+
+
+### Android headset optical profiles
+The Android immersive calibration panel supports named local headset profiles. Each profile stores IPD, legacy radial strength, Brown–Conrady-style radial (K1/K2) and tangential (P1/P2) coefficients, plus independent optical centers for both eyes. The built-in Shinecon profile is a generic starting point, not measured device calibration. Advanced geometric correction currently applies to the H.264/OpenGL path; JPEG retains its earlier radial mesh correction.
