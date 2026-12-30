@@ -24,3 +24,10 @@ The driver exposes a virtual 1920×1080 display target with two 960×1080 eye vi
 - The driver uses rotational tracking only. It does not provide 6DoF positional tracking, controllers, guardian/boundary, or calibrated optical geometry.
 - A physical SteamVR installation and headset runtime test is required. CI only compiles and packages the native driver.
 - The OpenVR header is Valve's BSD-licensed SDK interface; see Valve's upstream OpenVR repository and license.
+
+
+## Native compositor mirror bridge (experimental)
+
+The Windows build also produces `bridge/StormVRCompositorBridge.exe`. It is an OpenVR background client that requests the left and right undistorted mirror textures through `IVRCompositor::GetMirrorTextureD3D11`, copies them to CPU-readable D3D11 staging textures, packs the two eyes side-by-side, and streams raw BGRA frames to the desktop host over loopback TCP port 8767. The desktop host converts these frames to JPEG and forwards them over the existing SVF1 WebSocket stream.
+
+Enable **Capture directly from SteamVR compositor (D3D11)** in StormVR Desktop. SteamVR must be running and an application must be actively rendering to the compositor. This is a real compositor mirror-texture path, not a VR View window screenshot. It is still experimental: GPU adapter compatibility, mirror texture availability, pixel format, frame pacing, and end-to-end latency must be verified on a real SteamVR PC. The bridge currently sends CPU-readback frames and therefore is not zero-copy.
