@@ -190,3 +190,7 @@ Optical calibration values (IPD, radial strength, and the four per-eye center of
 
 
 The immersive viewer also includes a shader-generated optical test pattern (grid, concentric ring, and central cross) that passes through the same per-eye lens-center and radial-warp calculations as the video. Toggle `GRADE ÓPTICA` to show it and `VÍDEO` to return to the stream. This makes alignment easier to inspect without placing an unwarped UI overlay over the lenses.
+
+
+### Calibração óptica local no Android
+Os parâmetros de lente são locais ao dispositivo e não alteram o protocolo de rede. No caminho H.264/OpenGL, cada olho recebe centro óptico independente e correção geométrica radial/tangencial (K1, K2, P1, P2). Perfis nomeados armazenam IPD, intensidade radial, coeficientes e centros dos dois olhos no SharedPreferences. O perfil inicial Shinecon é apenas uma base genérica; os valores devem ser ajustados visualmente no headset real.
