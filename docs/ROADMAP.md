@@ -49,7 +49,8 @@
 
 ## Milestone 4 — Connectivity and release
 - [ ] USB transport.
-- [ ] Windows installer.
+- [x] Windows installer definition and CI packaging workflow (pending successful packaging run).
+- [x] Bundle pinned LGPL FFmpeg runtime in the Windows package (pending successful packaging run).
 - [ ] Android APK release packaging.
 - [ ] Testing on the actual phone and Shinecon headset.
 
