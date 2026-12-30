@@ -6,7 +6,7 @@ The Android hand controller uses Google's on-device MediaPipe Hand Landmarker (2
 
 Official Android integration: https://developers.google.com/edge/mediapipe/solutions/setup_android
 Official model: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-The model is processed locally; camera frames are not uploaded. The handedness category score is used as a conservative confidence gate; this is a classification score, not a separate detector-confidence measurement. The current Android implementation starts with the CPU delegate; GPU delegate selection remains a future optimization after device compatibility testing.
+The model is processed locally; camera frames are not uploaded. The handedness category score is used as a conservative confidence gate; this is a classification score, not a separate detector-confidence measurement. The Android implementation attempts the MediaPipe GPU delegate first and recreates the task with the CPU delegate if GPU initialization fails. The selected delegate is reported in the status line. GPU task creation and every `detectAsync` submission are serialized on the same dedicated executor, as required by MediaPipe's Android GPU delegate threading contract. CI can validate compilation but cannot validate GPU driver compatibility; confirm the active delegate and measured frame age on the physical phone.
 
 ## Latency rules
 
@@ -15,7 +15,8 @@ The model is processed locally; camera frames are not uploaded. The handedness c
 - Never queue multiple frames waiting for inference.
 - Reuse the landmarker and image buffers; do not recreate the model per frame.
 - Start with one tracked hand and a reduced analysis stream (around 480p); raise resolution only if confidence requires it.
-- Prefer GPU delegate when initialization succeeds; fall back to CPU without blocking startup.
+- Try the MediaPipe GPU delegate during model initialization; if it fails, recreate the task with CPU and continue.
+- Initialize the GPU task and submit all `detectAsync` calls on the same single-thread executor; do not move GPU inference submissions to CameraX's analyzer thread.
 - Unbind camera use cases when the app pauses; close the landmarker and worker executors when the Activity is destroyed.
 - Measure frame age from the start of CameraX analysis until the MediaPipe result callback; expose the latest sample and processed FPS in the UI. This is an end-to-end software-pipeline measurement, not a hardware camera-exposure timestamp.
 - Do not extrapolate stale detections. A missing/low-confidence hand pauses hand control rather than snapping the view.
