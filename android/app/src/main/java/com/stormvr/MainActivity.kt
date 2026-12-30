@@ -1268,9 +1268,33 @@ private fun HomeScreen(
                     Text("YAW ${yaw.roundToInt()}°    PITCH ${pitch.roundToInt()}°", color = Violet, fontWeight = FontWeight.Bold)
                     Text(when (mode) { "gyro" -> "Mova o celular para olhar ao redor"; "hand" -> handTrackingStatus; else -> "Arraste aqui para simular o movimento" }, color = Color.Gray, fontSize = 12.sp)
                     if (mode == "hand") {
-                        AndroidView(factory = { context -> PreviewView(context).also { it.scaleType = PreviewView.ScaleType.FIT_CENTER; onHandPreviewCreated(it, appContext as LifecycleOwner) } }, modifier = Modifier.fillMaxWidth().height(120.dp))
-                        Text("Mostre a palma da mão à câmera traseira. O processamento é local.", color = Color.Gray, fontSize = 11.sp)
-                        Text(if (handTrackingLatencyMs > 0) "Resposta: ${handTrackingLatencyMs} ms • ${handTrackingFps} FPS • pinça para recentralizar" else "Aguardando primeira medição • pinça para recentralizar", color = Violet, fontSize = 11.sp)
+                        val handDetected = handTrackingStatus.startsWith("Mão rastreada") || handTrackingStatus.startsWith("Pinça detectada")
+                        Box(
+                            Modifier.fillMaxWidth().height(190.dp)
+                                .background(Color.Black, RoundedCornerShape(12.dp))
+                        ) {
+                            AndroidView(
+                                factory = { context -> PreviewView(context).also {
+                                    it.scaleType = PreviewView.ScaleType.FIT_CENTER
+                                    onHandPreviewCreated(it, appContext as LifecycleOwner)
+                                } },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Text(
+                                if (handDetected) "MÃO DETECTADA" else "VISÃO DA CÂMERA",
+                                color = if (handDetected) Color(0xFF72E6A5) else Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                                    .background(Color(0x99080B16), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text("Mostre a palma inteira à câmera traseira. Mantenha boa iluminação e deixe a lente desobstruída pelo suporte do headset.", color = Color.Gray, fontSize = 11.sp)
+                        Text(
+                            if (handTrackingLatencyMs > 0) "Resposta: ${handTrackingLatencyMs} ms • ${handTrackingFps} FPS • pinça para recentralizar" else "Aguardando primeira medição • pinça para recentralizar",
+                            color = Violet, fontSize = 11.sp
+                        )
+                        Text("Se a prévia ficar preta ou não detectar a mão, confira se o encaixe do Shinecon não está cobrindo a câmera traseira.", color = Color(0xFFFFC978), fontSize = 10.sp)
                         Text("RESPOSTA DO RASTREAMENTO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = handResponse == 0, onClick = { handResponse = 0 }, label = { Text("Suave") })
