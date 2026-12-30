@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
 import okhttp3.*
 import okio.ByteString
 import org.json.JSONObject
@@ -687,15 +688,27 @@ private fun HomeScreen(
     audioVolume: Float, audioMuted: Boolean, audioSpatialEnabled: Boolean, onAudioSpatialChange: (Boolean) -> Unit, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,
     onDrag: (Float, Float) -> Unit
 ) {
+    val appContext = LocalContext.current
+    val opticsPrefs = remember(appContext) { appContext.getSharedPreferences("stormvr_optics_shinecon", Context.MODE_PRIVATE) }
     var ip by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf("normal") }
-    var ipd by remember { mutableFloatStateOf(64f) }
-    var lensStrength by remember { mutableFloatStateOf(0.12f) }
-    var leftLensX by remember { mutableFloatStateOf(0f) }
-    var leftLensY by remember { mutableFloatStateOf(0f) }
-    var rightLensX by remember { mutableFloatStateOf(0f) }
-    var rightLensY by remember { mutableFloatStateOf(0f) }
+    var ipd by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("ipd", 64f)) }
+    var lensStrength by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("strength", 0.12f)) }
+    var leftLensX by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("left_x", 0f)) }
+    var leftLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("left_y", 0f)) }
+    var rightLensX by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_x", 0f)) }
+    var rightLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_y", 0f)) }
+    LaunchedEffect(ipd, lensStrength, leftLensX, leftLensY, rightLensX, rightLensY) {
+        opticsPrefs.edit()
+            .putFloat("ipd", ipd)
+            .putFloat("strength", lensStrength)
+            .putFloat("left_x", leftLensX)
+            .putFloat("left_y", leftLensY)
+            .putFloat("right_x", rightLensX)
+            .putFloat("right_y", rightLensY)
+            .apply()
+    }
     var cinemaMode by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf("Espaço") }
     val environmentColors = when (environment) {
