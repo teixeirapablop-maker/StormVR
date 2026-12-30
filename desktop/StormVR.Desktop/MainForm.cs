@@ -167,7 +167,7 @@ public sealed class MainForm : Form
                                     packet[4] = 2;
                                     BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                                     Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
-                                    await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                                    await SendBinary(socket, packet, token);
                                 });
                                 if (encoder is not null)
                                 {
@@ -258,7 +258,7 @@ public sealed class MainForm : Form
                 Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
 
                 var sendClock = Stopwatch.StartNew();
-                await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                await SendBinary(socket, packet, token);
                 sendClock.Stop();
                 lastSendMs = sendClock.Elapsed.TotalMilliseconds;
                 frames++;
@@ -307,7 +307,7 @@ public sealed class MainForm : Form
                 BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8),
                     (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
-                await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                await SendBinary(socket, packet, token);
                 await Task.Delay(Math.Max(83, profile.FrameIntervalMs), token);
             }
             catch (OperationCanceledException) { return; }
@@ -337,7 +337,7 @@ public sealed class MainForm : Form
                 packet[4] = 1; // JPEG; codec 2 is reserved for H.264.
                 BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
-                await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                await SendBinary(socket, packet, token);
                 await Task.Delay(profile.FrameIntervalMs, token);
             }
             catch (OperationCanceledException) { return; }
