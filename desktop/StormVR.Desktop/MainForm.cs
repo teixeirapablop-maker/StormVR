@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using System.Drawing.Imaging;
 using System.Security.Cryptography;
@@ -45,21 +46,21 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         var title = new Label { Text = "STORMVR", AutoSize = true, Font = new Font("Segoe UI", 25, FontStyle.Bold), ForeColor = Color.White, Location = new Point(28, 24) };
-        var subtitle = new Label { Text = "DESKTOP COMPANION • WI-FI HOST", AutoSize = true, Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 70) };
+        var subtitle = new Label { Text = "DESKTOP COMPANION • WI-FI + USB", AutoSize = true, Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 70) };
         _status = new Label { Text = "Iniciando servidor local...", AutoSize = true, Font = new Font("Segoe UI", 12), ForeColor = Color.White, Location = new Point(32, 130) };
-        _address = new Label { Text = $"IP local: {GetLocalAddress()}:{Port}", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 175) };
-        _pairCode = new Label { Text = $"CÓDIGO DE PAREAMENTO: {_code}", AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 220) };
-        _tracking = new Label { Text = "Aguardando dados de movimento...", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 275) };
-        var sbsInput = new CheckBox { Text = "A tela do PC já está em Side-by-Side (SBS) — enviar estéreo", AutoSize = true, Location = new Point(32, 315), ForeColor = Color.FromArgb(190, 180, 255), BackColor = BackColor };
+        _address = new Label { Text = GetConnectionAddresses(), AutoSize = false, Width = 710, Height = 58, ForeColor = Color.LightGray, Location = new Point(32, 165) };
+        _pairCode = new Label { Text = $"CÓDIGO DE PAREAMENTO: {_code}", AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 235) };
+        _tracking = new Label { Text = "Aguardando dados de movimento...", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 290) };
+        var sbsInput = new CheckBox { Text = "A tela do PC já está em Side-by-Side (SBS) — enviar estéreo", AutoSize = true, Location = new Point(32, 330), ForeColor = Color.FromArgb(190, 180, 255), BackColor = BackColor };
         sbsInput.CheckedChanged += (_, _) => _sideBySideInput = sbsInput.Checked;
-        var stereoScene = new CheckBox { Text = "Gerar cena de teste 3D estéreo real (duas câmeras / dois olhos)", AutoSize = true, Location = new Point(32, 350), ForeColor = Color.FromArgb(110, 220, 255), BackColor = BackColor };
+        var stereoScene = new CheckBox { Text = "Gerar cena de teste 3D estéreo real (duas câmeras / dois olhos)", AutoSize = true, Location = new Point(32, 365), ForeColor = Color.FromArgb(110, 220, 255), BackColor = BackColor };
         stereoScene.CheckedChanged += (_, _) => _stereoSceneEnabled = stereoScene.Checked;
-        var steamVrMirror = new CheckBox { Text = "Capturar janela do SteamVR (VR View) em vez da área de trabalho", AutoSize = true, Location = new Point(32, 385), ForeColor = Color.FromArgb(100, 220, 190), BackColor = BackColor };
+        var steamVrMirror = new CheckBox { Text = "Capturar janela do SteamVR (VR View) em vez da área de trabalho", AutoSize = true, Location = new Point(32, 400), ForeColor = Color.FromArgb(100, 220, 190), BackColor = BackColor };
         steamVrMirror.CheckedChanged += (_, _) => _steamVrMirrorEnabled = steamVrMirror.Checked;
-        var steamVrCompositor = new CheckBox { Text = "Capturar diretamente as texturas dos dois olhos pelo compositor SteamVR (D3D11)", AutoSize = true, Location = new Point(32, 420), ForeColor = Color.FromArgb(255, 190, 110), BackColor = BackColor };
+        var steamVrCompositor = new CheckBox { Text = "Capturar diretamente as texturas dos dois olhos pelo compositor SteamVR (D3D11)", AutoSize = true, Location = new Point(32, 435), ForeColor = Color.FromArgb(255, 190, 110), BackColor = BackColor };
         steamVrCompositor.CheckedChanged += (_, _) => _steamVrCompositorEnabled = steamVrCompositor.Checked;
-        var audioLabel = new Label { Text = "CAPTURAR ÁUDIO DE:", AutoSize = true, Location = new Point(32, 455), ForeColor = Color.LightGray, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
-        _audioDevice = new ComboBox { Location = new Point(32, 480), Width = 710, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(21, 29, 48), ForeColor = Color.White };
+        var audioLabel = new Label { Text = "CAPTURAR ÁUDIO DE:", AutoSize = true, Location = new Point(32, 470), ForeColor = Color.LightGray, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+        _audioDevice = new ComboBox { Location = new Point(32, 495), Width = 710, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(21, 29, 48), ForeColor = Color.White };
         try
         {
             using var enumerator = new MMDeviceEnumerator();
@@ -73,8 +74,11 @@ public sealed class MainForm : Form
             _audioDeviceId = (_audioDevice.SelectedItem as AudioDeviceChoice)?.Id ?? "";
         }
         catch (Exception ex) { SetStatus($"Não foi possível listar saídas de áudio: {ex.Message}"); }
-        var note = new Label { Text = "A captura do compositor usa uma ponte OpenVR/D3D11 separada e envia os olhos esquerdo e direito em SBS. Requer SteamVR ativo e um aplicativo VR renderizando. A captura VR View continua disponível como alternativa.", AutoSize = false, Width = 710, Height = 90, Location = new Point(32, 520), ForeColor = Color.Gray };
+        var note = new Label { Text = "A captura do compositor usa uma ponte OpenVR/D3D11 separada e envia os olhos esquerdo e direito em SBS. Requer SteamVR ativo e um aplicativo VR renderizando. A captura VR View continua disponível como alternativa.", AutoSize = false, Width = 710, Height = 90, Location = new Point(32, 535), ForeColor = Color.Gray };
         Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, steamVrMirror, steamVrCompositor, audioLabel, _audioDevice, note]);
+        var addressRefresh = new System.Windows.Forms.Timer { Interval = 2000 };
+        addressRefresh.Tick += (_, _) => _address.Text = GetConnectionAddresses();
+        addressRefresh.Start();
         Shown += (_, _) => StartHost();
         FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); _poseBridge.Dispose(); };
     }
@@ -564,14 +568,47 @@ public sealed class MainForm : Form
         _tracking.Text = value;
     }
 
-    private static string GetLocalAddress()
+    private static string GetConnectionAddresses()
     {
         try
         {
-            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            socket.Connect("192.0.2.1", 9);
-            return ((IPEndPoint)socket.LocalEndPoint!).Address.ToString();
+            var adapters = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up &&
+                    n.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
+                    n.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+                .Select(n => new
+                {
+                    Name = n.Name,
+                    Description = n.Description,
+                    Addresses = n.GetIPProperties().UnicastAddresses
+                        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork &&
+                            !a.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                        .Select(a => a.Address.ToString()).ToArray()
+                })
+                .Where(n => n.Addresses.Length > 0)
+                .ToArray();
+
+            var usb = adapters.Where(n =>
+                (n.Name + " " + n.Description).Contains("rndis", StringComparison.OrdinalIgnoreCase) ||
+                (n.Name + " " + n.Description).Contains("remote ndis", StringComparison.OrdinalIgnoreCase) ||
+                (n.Name + " " + n.Description).Contains("usb", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(n => n.Addresses).Distinct().ToArray();
+            var wifi = adapters.Where(n =>
+                n.Description.Contains("wi-fi", StringComparison.OrdinalIgnoreCase) ||
+                n.Description.Contains("wireless", StringComparison.OrdinalIgnoreCase) ||
+                n.Name.Contains("wi-fi", StringComparison.OrdinalIgnoreCase) ||
+                n.Name.Contains("wlan", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(n => n.Addresses).Distinct().ToArray();
+            var other = adapters.SelectMany(n => n.Addresses)
+                .Except(usb).Except(wifi).Distinct().ToArray();
+
+            static string Format(string label, string[] values) =>
+                values.Length == 0 ? $"{label}: não detectado" :
+                $"{label}: {string.Join(" / ", values.Select(ip => $"{ip}:8765"))}";
+
+            return $"{Format("WI-FI", wifi)}\r\n{Format("USB/RNDIS", usb)}" +
+                (other.Length > 0 ? $"\r\nOUTRAS REDES: {string.Join(" / ", other)}" : "");
         }
-        catch { return "indisponível"; }
+        catch { return "IPs de rede indisponíveis • porta 8765"; }
     }
 }
