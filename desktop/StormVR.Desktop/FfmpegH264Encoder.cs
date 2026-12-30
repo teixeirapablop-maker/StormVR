@@ -20,7 +20,7 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         _readerTask = ReadAccessUnits(_stop.Token);
     }
 
-    public static FfmpegH264Encoder? TryStart(int width, int height, bool hardware, Func<byte[], Task> onAccessUnit)
+    public static FfmpegH264Encoder? TryStart(int width, int height, bool hardware, int bitrateKbps, Func<byte[], Task> onAccessUnit)
     {
         var bundled = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
         var root = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
@@ -49,8 +49,10 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         start.ArgumentList.Add("-hw_encoding"); start.ArgumentList.Add(hardware ? "1" : "0");
         start.ArgumentList.Add("-profile:v"); start.ArgumentList.Add("baseline");
         start.ArgumentList.Add("-pix_fmt"); start.ArgumentList.Add("yuv420p");
-        start.ArgumentList.Add("-b:v"); start.ArgumentList.Add("2500k");
-        start.ArgumentList.Add("-maxrate"); start.ArgumentList.Add("2500k");
+        var bitrate = Math.Clamp(bitrateKbps, 250, 5000);
+        start.ArgumentList.Add("-b:v"); start.ArgumentList.Add($"{bitrate}k");
+        start.ArgumentList.Add("-maxrate"); start.ArgumentList.Add($"{bitrate}k");
+        start.ArgumentList.Add("-bufsize"); start.ArgumentList.Add($"{bitrate * 2}k");
         start.ArgumentList.Add("-g"); start.ArgumentList.Add("30");
         start.ArgumentList.Add("-bf"); start.ArgumentList.Add("0");
         start.ArgumentList.Add("-bsf:v"); start.ArgumentList.Add("dump_extra=freq=keyframe,h264_metadata=aud=insert");
