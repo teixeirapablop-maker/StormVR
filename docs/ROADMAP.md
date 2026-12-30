@@ -166,3 +166,14 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Recreate the Android MediaCodec decoder when H.264 dimensions change.
 - [ ] Validate seamless keyframe recovery and quality transitions on the target phone/PC over Wi-Fi and USB.
 - [ ] Implement a real link-capacity estimator; delivered throughput alone is not available-bandwidth measurement.
+
+
+## Stereo H.264 rendering milestone (alpha)
+- [x] Decode H.264 once to an Android SurfaceTexture-backed OpenGL external texture.
+- [x] Render independent left/right eye viewports from Side-by-Side input.
+- [x] Duplicate mono H.264 frames to both eyes without claiming synthesized depth.
+- [x] Apply adjustable radial pre-warp independently in both eye viewports.
+- [x] Apply adjustable IPD-related viewport inset and SurfaceTexture transform.
+- [x] Update SurfaceTexture buffer dimensions when adaptive H.264 profiles change.
+- [ ] Validate SBS crop orientation, lens warp direction/strength, IPD comfort, and frame pacing on the target Shinecon phone.
+- [ ] Measure glass-to-glass latency and thermal/performance impact during sustained H.264 playback.
