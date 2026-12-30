@@ -695,20 +695,71 @@ private fun HomeScreen(
     var viewMode by remember { mutableStateOf("normal") }
     var ipd by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("ipd", 64f)) }
     var lensStrength by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("strength", 0.12f)) }
+    var radialK1 by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("radial_k1", 0f)) }
+    var radialK2 by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("radial_k2", 0f)) }
+    var tangentialP1 by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("tangential_p1", 0f)) }
+    var tangentialP2 by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("tangential_p2", 0f)) }
     var leftLensX by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("left_x", 0f)) }
     var leftLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("left_y", 0f)) }
     var rightLensX by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_x", 0f)) }
     var rightLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_y", 0f)) }
     var calibrationPattern by remember { mutableStateOf(false) }
-    LaunchedEffect(ipd, lensStrength, leftLensX, leftLensY, rightLensX, rightLensY) {
+    var selectedOpticalProfile by remember { mutableStateOf("Shinecon padrão") }
+    var profileMenuExpanded by remember { mutableStateOf(false) }
+    var showSaveProfile by remember { mutableStateOf(false) }
+    var newProfileName by remember { mutableStateOf("") }
+    var opticalProfileNames by remember { mutableStateOf(opticsPrefs.getStringSet("profile_names", emptySet())?.toList() ?: emptyList()) }
+    fun applyOpticalProfile(name: String) {
+        if (name == "Shinecon padrão") {
+            ipd = 64f; lensStrength = 0.12f; radialK1 = 0f; radialK2 = 0f
+            tangentialP1 = 0f; tangentialP2 = 0f
+            leftLensX = 0f; leftLensY = 0f; rightLensX = 0f; rightLensY = 0f
+        } else {
+            val saved = opticsPrefs.getString("profile:$name", null)
+            if (saved != null) runCatching {
+                val p = JSONObject(saved)
+                ipd = p.optDouble("ipd", 64.0).toFloat()
+                lensStrength = p.optDouble("strength", 0.12).toFloat()
+                radialK1 = p.optDouble("k1", 0.0).toFloat(); radialK2 = p.optDouble("k2", 0.0).toFloat()
+                tangentialP1 = p.optDouble("p1", 0.0).toFloat(); tangentialP2 = p.optDouble("p2", 0.0).toFloat()
+                leftLensX = p.optDouble("lx", 0.0).toFloat(); leftLensY = p.optDouble("ly", 0.0).toFloat()
+                rightLensX = p.optDouble("rx", 0.0).toFloat(); rightLensY = p.optDouble("ry", 0.0).toFloat()
+            }
+        }
+        selectedOpticalProfile = name
+    }
+    LaunchedEffect(ipd, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, rightLensX, rightLensY) {
         opticsPrefs.edit()
             .putFloat("ipd", ipd)
             .putFloat("strength", lensStrength)
+            .putFloat("radial_k1", radialK1).putFloat("radial_k2", radialK2)
+            .putFloat("tangential_p1", tangentialP1).putFloat("tangential_p2", tangentialP2)
             .putFloat("left_x", leftLensX)
             .putFloat("left_y", leftLensY)
             .putFloat("right_x", rightLensX)
             .putFloat("right_y", rightLensY)
             .apply()
+    }
+    if (showSaveProfile) {
+        AlertDialog(
+            onDismissRequest = { showSaveProfile = false },
+            title = { Text("Salvar perfil óptico") },
+            text = { OutlinedTextField(value = newProfileName, onValueChange = { newProfileName = it.take(32) }, label = { Text("Nome do headset/perfil") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = {
+                val name = newProfileName.trim()
+                if (name.isNotEmpty() && name != "Shinecon padrão") {
+                    val data = JSONObject().put("ipd", ipd).put("strength", lensStrength)
+                        .put("k1", radialK1).put("k2", radialK2).put("p1", tangentialP1).put("p2", tangentialP2)
+                        .put("lx", leftLensX).put("ly", leftLensY).put("rx", rightLensX).put("ry", rightLensY)
+                    opticsPrefs.edit().putString("profile:$name", data.toString()).apply()
+                    opticalProfileNames = (opticalProfileNames + name).distinct()
+                    opticsPrefs.edit().putStringSet("profile_names", opticalProfileNames.toSet()).apply()
+                    selectedOpticalProfile = name
+                }
+                newProfileName = ""; showSaveProfile = false
+            }) { Text("Salvar") } },
+            dismissButton = { TextButton(onClick = { showSaveProfile = false }) { Text("Cancelar") } }
+        )
     }
     var cinemaMode by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf("Espaço") }
@@ -732,6 +783,7 @@ private fun HomeScreen(
                         StereoH264View(context, streamWidth, streamHeight, onVideoSurfaceCreated, onVideoSurfaceDestroyed).apply {
                             setLayout(streamLayout == "side_by_side")
                             setLensStrength(lensStrength)
+                            setDistortion(radialK1, radialK2, tangentialP1, tangentialP2)
                             setIpd(ipd)
                             setLensCenters(leftLensX, leftLensY, rightLensX, rightLensY)
                             setCalibrationPattern(calibrationPattern)
@@ -741,6 +793,7 @@ private fun HomeScreen(
                         view.setVideoSize(streamWidth, streamHeight)
                         view.setLayout(streamLayout == "side_by_side")
                         view.setLensStrength(lensStrength)
+                        view.setDistortion(radialK1, radialK2, tangentialP1, tangentialP2)
                         view.setIpd(ipd)
                         view.setLensCenters(leftLensX, leftLensY, rightLensX, rightLensY)
                         view.setCalibrationPattern(calibrationPattern)
@@ -777,15 +830,34 @@ private fun HomeScreen(
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("CALIBRAÇÃO DAS LENTES", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Box {
+                        TextButton(onClick = { profileMenuExpanded = true }) { Text("PERFIL: $selectedOpticalProfile ▾", color = Violet, fontSize = 10.sp) }
+                        DropdownMenu(expanded = profileMenuExpanded, onDismissRequest = { profileMenuExpanded = false }) {
+                            (listOf("Shinecon padrão") + opticalProfileNames).distinct().forEach { profile ->
+                                DropdownMenuItem(text = { Text(profile) }, onClick = { applyOpticalProfile(profile); profileMenuExpanded = false })
+                            }
+                        }
+                    }
                     TextButton(onClick = {
                         leftLensX = 0f; leftLensY = 0f; rightLensX = 0f; rightLensY = 0f
                         lensStrength = 0.12f; ipd = 64f
+                        radialK1 = 0f; radialK2 = 0f; tangentialP1 = 0f; tangentialP2 = 0f
+                        selectedOpticalProfile = "Shinecon padrão"
                     }) { Text("REDEFINIR", color = Violet, fontSize = 10.sp) }
                 }
                 Text("IPD: ${ipd.roundToInt()} mm", color = Color.White, fontSize = 11.sp)
                 Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
                 Text("Distorção radial: ${(lensStrength * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
                 Slider(value = lensStrength, onValueChange = { lensStrength = it }, valueRange = 0f..0.35f)
+                Text("Radial K1: ${"%.3f".format(radialK1)}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = radialK1, onValueChange = { radialK1 = it }, valueRange = -0.35f..0.35f)
+                Text("Radial K2: ${"%.3f".format(radialK2)}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = radialK2, onValueChange = { radialK2 = it }, valueRange = -0.20f..0.20f)
+                Text("Tangencial P1: ${"%.3f".format(tangentialP1)}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = tangentialP1, onValueChange = { tangentialP1 = it }, valueRange = -0.08f..0.08f)
+                Text("Tangencial P2: ${"%.3f".format(tangentialP2)}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = tangentialP2, onValueChange = { tangentialP2 = it }, valueRange = -0.08f..0.08f)
+                TextButton(onClick = { showSaveProfile = true }) { Text("SALVAR COMO NOVO PERFIL", color = Violet, fontSize = 10.sp) }
                 Text("Olho esquerdo • centro horizontal: ${(leftLensX * 100).roundToInt()}", color = Color.LightGray, fontSize = 10.sp)
                 Slider(value = leftLensX, onValueChange = { leftLensX = it }, valueRange = -0.12f..0.12f)
                 Text("Olho esquerdo • centro vertical: ${(leftLensY * 100).roundToInt()}", color = Color.LightGray, fontSize = 10.sp)
@@ -842,6 +914,7 @@ private fun HomeScreen(
                             StereoH264View(context, streamWidth, streamHeight, onVideoSurfaceCreated, onVideoSurfaceDestroyed).apply {
                                 setLayout(streamLayout == "side_by_side")
                                 setLensStrength(lensStrength)
+                                setDistortion(radialK1, radialK2, tangentialP1, tangentialP2)
                                 setIpd(ipd)
                             }
                         },
@@ -849,6 +922,7 @@ private fun HomeScreen(
                             view.setVideoSize(streamWidth, streamHeight)
                             view.setLayout(streamLayout == "side_by_side")
                             view.setLensStrength(lensStrength)
+                            view.setDistortion(radialK1, radialK2, tangentialP1, tangentialP2)
                             view.setIpd(ipd)
                         },
                         modifier = Modifier.fillMaxWidth().height(190.dp)
