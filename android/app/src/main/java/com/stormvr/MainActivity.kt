@@ -14,6 +14,10 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.Surface
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.view.PreviewView
+import androidx.lifecycle.LifecycleOwner
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -275,16 +279,25 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var hasRotationVector = false
     private var previousRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var panoramaView: PanoramaView? = null
+    private lateinit var cameraPermissionLauncher: ActivityResultLauncher<String>
+    private var handCameraController: HandTrackingCameraController? = null
+    private var handPreviewView: PreviewView? = null
+    private val handTrackingEngine = HandTrackingEngine()
+    private var handTrackingStatus by mutableStateOf("Câmera ainda não iniciada")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) { mode = "hand"; refreshSensor() }
+            else { handTrackingStatus = "Permissão da câmera negada • use Toque"; mode = "fake" }
+        }
         sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         hasRotationVector = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null
         hasGyro = hasRotationVector || sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive, handTrackingStatus,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
@@ -294,7 +307,30 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onUseDiscovered = { discoveredIp.takeIf { it.isNotBlank() } },
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
-                    onModeChange = { mode = it; refreshSensor() },
+                    onModeChange = { selected ->
+                        if (selected == "hand" && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                        } else { mode = selected; refreshSensor() }
+                    },
+                    onHandPreviewCreated = { preview, owner ->
+                        handPreviewView = preview
+                        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            if (handCameraController == null) {
+                                handCameraController = HandTrackingCameraController(this, { status -> runOnUiThread { handTrackingStatus = status } }) { x, y, confidence, timestamp ->
+                                    val orientation = handTrackingEngine.update(x, y, confidence, timestamp) ?: return@HandTrackingCameraController
+                                    runOnUiThread {
+                                        if (mode == "hand") {
+                                            yaw = wrapDegrees(orientation.yaw)
+                                            pitch = orientation.pitch.coerceIn(-85f, 85f)
+                                            pcmAudioPlayer.setHeadYaw(yaw)
+                                            sendTracking()
+                                        }
+                                    }
+                                }
+                            }
+                            handCameraController?.bind(preview, owner)
+                        }
+                    },
                     audioVolume = audioVolume,
                     audioMuted = audioMuted,
                     audioSpatialEnabled = audioSpatialEnabled,
@@ -773,6 +809,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun refreshSensor() {
         sensors.unregisterListener(this)
         lastSensorTimestamp = 0L
+        if (mode == "hand" && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && handPreviewView != null && checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            handPreviewView?.let { handCameraController?.bind(it, this) }
+        }
         if (mode == "gyro" && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             val preferred = if (hasRotationVector) Sensor.TYPE_ROTATION_VECTOR else Sensor.TYPE_GYROSCOPE
             sensors.getDefaultSensor(preferred)?.let {
@@ -782,8 +821,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onResume() { super.onResume(); panoramaView?.onResume(); refreshSensor() }
-    override fun onPause() { panoramaView?.onPause(); sensors.unregisterListener(this); super.onPause() }
-    override fun onDestroy() { discoveryThread?.interrupt(); disconnectHost(); pcmAudioPlayer.close(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onPause() { panoramaView?.onPause(); handCameraController?.stop(); sensors.unregisterListener(this); super.onPause() }
+    override fun onDestroy() { handCameraController?.close(); discoveryThread?.interrupt(); disconnectHost(); pcmAudioPlayer.close(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (mode != "gyro") return
@@ -837,6 +876,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun recenterTracking() {
+        if (mode == "hand") handTrackingEngine.recenter()
         if (mode == "gyro") {
             yawOffset = rawYaw
             pitchOffset = rawPitch
@@ -864,13 +904,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String, discoveredIp: String, discoveryStatus: String,
     streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
-    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean,
+    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean, handTrackingStatus: String,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
     onVideoSurfaceDestroyed: () -> Unit,
     onConnect: (String, String) -> Unit, onDiscover: () -> Unit, onUseDiscovered: () -> String?, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit,
+    onHandPreviewCreated: (PreviewView, LifecycleOwner) -> Unit,
     audioVolume: Float, audioMuted: Boolean, audioSpatialEnabled: Boolean, onAudioSpatialChange: (Boolean) -> Unit, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,
     onDrag: (Float, Float) -> Unit
 ) {
@@ -1175,7 +1216,7 @@ private fun HomeScreen(
             }
         }
         Card(
-            Modifier.fillMaxWidth().height(230.dp).pointerInput(mode) {
+            Modifier.fillMaxWidth().height(if (mode == "hand") 370.dp else 230.dp).pointerInput(mode) {
                 detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) }
             }, colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)
         ) {
@@ -1186,12 +1227,17 @@ private fun HomeScreen(
                 }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("YAW ${yaw.roundToInt()}°    PITCH ${pitch.roundToInt()}°", color = Violet, fontWeight = FontWeight.Bold)
-                    Text(if (mode == "gyro") "Mova o celular para olhar ao redor" else "Arraste aqui para simular o movimento", color = Color.Gray, fontSize = 12.sp)
+                    Text(when (mode) { "gyro" -> "Mova o celular para olhar ao redor"; "hand" -> handTrackingStatus; else -> "Arraste aqui para simular o movimento" }, color = Color.Gray, fontSize = 12.sp)
+                    if (mode == "hand") {
+                        AndroidView(factory = { context -> PreviewView(context).also { onHandPreviewCreated(it, appContext as LifecycleOwner) } }, modifier = Modifier.fillMaxWidth().height(120.dp))
+                        Text("Mostre a palma da mão à câmera traseira. O processamento é local.", color = Color.Gray, fontSize = 11.sp)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = onRecenter) { Text("Centralizar visão") }
                     FilterChip(selected = mode == "gyro", onClick = { if (hasGyro) onModeChange("gyro") }, enabled = hasGyro, label = { Text("Real") })
-                    FilterChip(selected = mode == "fake", onClick = { onModeChange("fake") }, label = { Text("Fake Gyroscope") })
+                    FilterChip(selected = mode == "fake", onClick = { onModeChange("fake") }, label = { Text("Toque") })
+                    FilterChip(selected = mode == "hand", onClick = { onModeChange("hand") }, label = { Text("Hand Tracking") })
                 }
             }
         }
