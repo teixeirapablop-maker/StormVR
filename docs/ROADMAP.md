@@ -35,7 +35,10 @@
 - [x] Add Android MediaCodec H.264 decoder rendering to SurfaceView.
 - [ ] Validate end-to-end H.264 playback on the target Windows PC and Android phone.
 - [x] Add bounded reconnect recovery and connection heartbeat (alpha; device validation pending).
-- [ ] Add measured network latency telemetry and adaptive bitrate for H.264.
+- [x] Add Android monotonic heartbeat RTT and jitter measurements and report them with stream feedback.
+- [x] Adapt JPEG resolution, quality, and cadence using client FPS, RTT, and jitter.
+- [x] Adapt H.264 capture cadence using the same feedback-driven quality tier (encoder resolution/bitrate remain fixed).
+- [ ] Add measured available-bandwidth estimation and dynamic H.264 bitrate/resolution reconfiguration.
 
 ## Milestone 3 — VR experience
 - [x] Basic side-by-side duplicate preview (alpha; not true stereoscopic depth).
@@ -133,3 +136,14 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Explicit disconnect and rejected pairing disable automatic retries.
 - [ ] Validate Wi-Fi and USB drop/recovery behavior on the actual Android phone and Windows PC, including host restart and temporary signal loss.
 - [ ] Measure reconnection time and verify that old video/audio streams stop cleanly under repeated network changes.
+
+
+## Connection quality and adaptive streaming milestone (alpha)
+- [x] Echo Android monotonic heartbeat timestamps in Windows pong responses.
+- [x] Calculate smoothed round-trip time and jitter on Android without comparing clocks across devices.
+- [x] Include RTT and jitter in periodic stream feedback alongside received FPS.
+- [x] Degrade JPEG resolution/quality/frame cadence when FPS, RTT, or jitter indicate congestion.
+- [x] Apply feedback-driven frame pacing to H.264 capture; encoder resolution and bitrate are still fixed for the session.
+- [ ] Validate metrics against real Wi-Fi and USB tethering conditions and tune thresholds on target hardware.
+- [ ] Implement available-bandwidth estimation and safe dynamic H.264 bitrate/resolution changes.
+- [ ] Measure true glass-to-glass latency with an external measurement method; heartbeat RTT is not video latency.
