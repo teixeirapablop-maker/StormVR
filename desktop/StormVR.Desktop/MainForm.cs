@@ -18,6 +18,7 @@ public sealed class MainForm : Form
     private readonly Label _address;
     private readonly Label _pairCode;
     private readonly Label _tracking;
+    private volatile bool _sideBySideInput;
     private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly string _code = Random.Shared.Next(100000, 1000000).ToString();
@@ -35,8 +36,10 @@ public sealed class MainForm : Form
         _address = new Label { Text = $"IP local: {GetLocalAddress()}:{Port}", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 175) };
         _pairCode = new Label { Text = $"CÓDIGO DE PAREAMENTO: {_code}", AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 220) };
         _tracking = new Label { Text = "Aguardando dados de movimento...", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 275) };
-        var note = new Label { Text = "No celular, informe o IP e o código. Mantenha os dois dispositivos na mesma rede Wi-Fi. Se o Windows pedir, permita acesso em redes privadas.", AutoSize = false, Width = 660, Height = 65, Location = new Point(32, 330), ForeColor = Color.Gray };
-        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, note]);
+        var sbsInput = new CheckBox { Text = "A tela do PC já está em Side-by-Side (SBS) — enviar estéreo", AutoSize = true, Location = new Point(32, 315), ForeColor = Color.FromArgb(190, 180, 255), BackColor = BackColor };
+        sbsInput.CheckedChanged += (_, _) => _sideBySideInput = sbsInput.Checked;
+        var note = new Label { Text = "No modo SBS, deixe um conteúdo VR lado a lado em tela cheia no PC. O StormVR recorta cada metade para o olho correspondente. Isso não converte vídeo 2D em 3D.", AutoSize = false, Width = 660, Height = 55, Location = new Point(32, 350), ForeColor = Color.Gray };
+        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, note]);
         Shown += (_, _) => StartHost();
         FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); };
     }
@@ -126,7 +129,8 @@ public sealed class MainForm : Form
                             var requestedCodecs = root.TryGetProperty("videoCodecs", out var codecs) && codecs.ValueKind == JsonValueKind.Array
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
-                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase))
+                            var stereoLayout = _sideBySideInput ? "side_by_side" : "mono";
+                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono")
                             {
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
                                 var width = Math.Min(640, bounds.Width) & ~1;
@@ -157,7 +161,7 @@ public sealed class MainForm : Form
                                 }
                                 else
                                 {
-                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
+                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, targetFps = 12, maxWidth = 960 }, token);
                                     _ = StreamDesktop(socket, token, jpegSettings);
                                 }
                             }
