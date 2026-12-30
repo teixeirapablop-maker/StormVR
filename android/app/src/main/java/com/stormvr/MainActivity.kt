@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var lastSensorTimestamp = 0L
     private var hasRotationVector = false
     private var previousRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var panoramaView: PanoramaView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
                 HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersiveActive,
+                    onPanoramaCreated = { panoramaView = it },
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
@@ -165,8 +167,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    override fun onResume() { super.onResume(); refreshSensor() }
-    override fun onPause() { sensors.unregisterListener(this); super.onPause() }
+    override fun onResume() { super.onResume(); panoramaView?.onResume(); refreshSensor() }
+    override fun onPause() { panoramaView?.onPause(); sensors.unregisterListener(this); super.onPause() }
     override fun onDestroy() { disconnectHost(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -209,6 +211,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
     streamFrame: Bitmap?, receivedFrames: Int, immersive: Boolean,
+    onPanoramaCreated: (PanoramaView) -> Unit,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
 ) {
@@ -228,7 +231,7 @@ private fun HomeScreen(
     if (immersive) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             AndroidView(
-                factory = { context -> PanoramaView(context).apply { setEnvironment(environment); setHeadOrientation(yaw, pitch) } },
+                factory = { context -> PanoramaView(context).also(onPanoramaCreated).apply { setEnvironment(environment); setHeadOrientation(yaw, pitch) } },
                 update = { view -> view.setEnvironment(environment); view.setHeadOrientation(yaw, pitch) },
                 modifier = Modifier.fillMaxSize()
             )
