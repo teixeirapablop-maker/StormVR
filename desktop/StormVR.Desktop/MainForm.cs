@@ -177,28 +177,13 @@ public sealed class MainForm : Form
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
                                 var width = Math.Min(640, bounds.Width) & ~1;
                                 var height = Math.Max(2, (int)Math.Round(bounds.Height * (width / (double)bounds.Width)) & ~1);
-                                var encoder = FfmpegH264Encoder.TryStart(width, height, hardware: true, onAccessUnit: async accessUnit =>
-                                {
-                                    if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open) return;
-                                    var packet = new byte[16 + accessUnit.Length];
-                                    packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
-                                    packet[4] = 2;
-                                    BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                                    Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
-                                    await SendBinary(socket, packet, token);
-                                }) ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, onAccessUnit: async accessUnit =>
-                                {
-                                    if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open) return;
-                                    var packet = new byte[16 + accessUnit.Length];
-                                    packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
-                                    packet[4] = 2;
-                                    BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                                    Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
-                                    await SendBinary(socket, packet, token);
-                                });
+                                var initialProfile = jpegSettings.SnapshotH264(width, height);
+                                width = initialProfile.Width;
+                                height = initialProfile.Height;
+                                var encoder = CreateH264Encoder(socket, token, width, height, initialProfile.BitrateKbps);
                                 if (encoder is not null)
                                 {
-                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", width, height, targetFps = 15 }, token);
+                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", width, height, bitrateKbps = initialProfile.BitrateKbps, targetFps = 12 }, token);
                                     _ = StreamDesktopH264(socket, token, encoder, jpegSettings, width, height);
                                 }
                                 else
@@ -272,13 +257,15 @@ public sealed class MainForm : Form
                             ? parsedRtt : -1d;
                         var jitterMs = root.TryGetProperty("clientJitterMs", out var jitterValue) && jitterValue.TryGetDouble(out var parsedJitter)
                             ? parsedJitter : -1d;
+                        var receiveMbps = root.TryGetProperty("clientReceiveMbps", out var throughputValue) && throughputValue.TryGetDouble(out var parsedThroughput)
+                            ? Math.Clamp(parsedThroughput, 0d, 1000d) : 0d;
                         var quality = clientFps < 8d || rttMs > 220d || jitterMs > 70d
                             ? StreamQuality.Low
                             : clientFps < 11d || rttMs > 120d || jitterMs > 35d
                                 ? StreamQuality.Medium : StreamQuality.High;
                         jpegSettings.Update(requestedWidth, quality);
                         var link = rttMs >= 0d ? $" • RTT {rttMs:F0} ms • jitter {Math.Max(0d, jitterMs):F0} ms" : "";
-                        SetTracking($"Vídeo adaptativo • {clientFps:F1} FPS no celular • {quality}{link}");
+                        SetTracking($"Vídeo adaptativo • {clientFps:F1} FPS • recebido {receiveMbps:F2} Mbps • {quality}{link}");
                     }
                 }
             }
@@ -410,22 +397,62 @@ public sealed class MainForm : Form
         }
     }
 
-    private static async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder encoder, AdaptiveStreamSettings settings, int width, int height)
+    private static FfmpegH264Encoder? CreateH264Encoder(WebSocket socket, CancellationToken token, int width, int height, int bitrateKbps)
     {
-        await using (encoder)
+        Func<byte[], Task> sender = async accessUnit =>
+        {
+            if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open || token.IsCancellationRequested) return;
+            var packet = new byte[16 + accessUnit.Length];
+            packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
+            packet[4] = 2;
+            BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
+            await SendBinary(socket, packet, token);
+        };
+        return FfmpegH264Encoder.TryStart(width, height, hardware: true, bitrateKbps, sender)
+            ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, bitrateKbps, sender);
+    }
+
+    private static async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight)
+    {
+        FfmpegH264Encoder? encoder = initialEncoder;
+        var active = settings.SnapshotH264(sourceWidth, sourceHeight);
+        try
         {
             while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
             {
-                try
+                var requested = settings.SnapshotH264(sourceWidth, sourceHeight);
+                if (requested.Width != active.Width || requested.Height != active.Height ||
+                    requested.BitrateKbps != active.BitrateKbps || requested.Quality != active.Quality)
                 {
-                    var frame = CaptureDesktopBgr24(width, height);
-                    await encoder.WriteFrameAsync(frame, token);
-                    var profile = settings.Snapshot();
-                    await Task.Delay(profile.FrameIntervalMs, token);
+                    if (encoder is not null) await encoder.DisposeAsync();
+                    encoder = CreateH264Encoder(socket, token, requested.Width, requested.Height, requested.BitrateKbps);
+                    if (encoder is null)
+                    {
+                        SetStatus("Não foi possível reiniciar H.264 • transmissão encerrada");
+                        return;
+                    }
+                    active = requested;
+                    await Send(socket, new
+                    {
+                        version = 1, type = "stream_info", framing = "SVF1", codec = "h264",
+                        width = active.Width, height = active.Height, bitrateKbps = active.BitrateKbps,
+                        targetFps = 1000 / active.FrameIntervalMs
+                    }, token);
+                    SetTracking($"H.264 adaptativo • {active.Width}×{active.Height} • {active.BitrateKbps} kbps");
                 }
-                catch (OperationCanceledException) { return; }
-                catch (Exception) { return; }
+
+                var frame = CaptureDesktopBgr24(active.Width, active.Height);
+                await encoder!.WriteFrameAsync(frame, token);
+                await Task.Delay(active.FrameIntervalMs, token);
             }
+        }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+        catch (IOException) { }
+        finally
+        {
+            if (encoder is not null) await encoder.DisposeAsync();
         }
     }
 
