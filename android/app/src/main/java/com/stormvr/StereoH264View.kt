@@ -50,6 +50,12 @@ internal class StereoH264View(
         queueEvent { decoderTexture?.setDefaultBufferSize(safeWidth, safeHeight) }
     }
     fun setLensStrength(value: Float) { renderer.lensStrength = value.coerceIn(0f, 0.35f) }
+    fun setDistortion(k1: Float, k2: Float, p1: Float, p2: Float) {
+        renderer.radialK1 = k1.coerceIn(-0.35f, 0.35f)
+        renderer.radialK2 = k2.coerceIn(-0.20f, 0.20f)
+        renderer.tangentialP1 = p1.coerceIn(-0.08f, 0.08f)
+        renderer.tangentialP2 = p2.coerceIn(-0.08f, 0.08f)
+    }
     fun setIpd(value: Float) { renderer.ipd = value.coerceIn(48f, 72f) }
     fun setCalibrationPattern(enabled: Boolean) { renderer.calibrationPattern = enabled }
     fun setLensCenters(leftX: Float, leftY: Float, rightX: Float, rightY: Float) {
@@ -77,6 +83,10 @@ internal class StereoH264View(
     private inner class StereoRenderer : GLSurfaceView.Renderer {
         @Volatile var sideBySide = false
         @Volatile var lensStrength = 0.12f
+        @Volatile var radialK1 = 0.12f
+        @Volatile var radialK2 = 0f
+        @Volatile var tangentialP1 = 0f
+        @Volatile var tangentialP2 = 0f
         @Volatile var ipd = 64f
         @Volatile var leftCenterX = 0f
         @Volatile var leftCenterY = 0f
@@ -92,6 +102,10 @@ internal class StereoH264View(
         private var eyeOffsetHandle = 0
         private var eyeScaleHandle = 0
         private var warpHandle = 0
+        private var k1Handle = 0
+        private var k2Handle = 0
+        private var p1Handle = 0
+        private var p2Handle = 0
         private var lensCenterHandle = 0
         private var calibrationPatternHandle = 0
         private var textureMatrixHandle = 0
@@ -117,12 +131,20 @@ internal class StereoH264View(
                 uniform float uEyeOffset;
                 uniform float uEyeScale;
                 uniform float uWarp;
+                uniform float uK1;
+                uniform float uK2;
+                uniform float uP1;
+                uniform float uP2;
                 uniform vec2 uLensCenter;
                 uniform float uCalibrationPattern;
                 void main() {
                     vec2 p = (vUv - uLensCenter) * 2.0;
                     float r2 = dot(p, p);
-                    vec2 warped = uLensCenter + p * (0.5 + uWarp * r2 * 0.5);
+                    float r4 = r2 * r2;
+                    float radial = 1.0 + uK1 * r2 + uK2 * r4 + uWarp * r2;
+                    vec2 tangential = vec2(2.0 * uP1 * p.x * p.y + uP2 * (r2 + 2.0 * p.x * p.x),
+                                            uP1 * (r2 + 2.0 * p.y * p.y) + 2.0 * uP2 * p.x * p.y);
+                    vec2 warped = uLensCenter + (p * radial + tangential) * 0.5;
                     if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0) {
                         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
                     } else if (uCalibrationPattern > 0.5) {
@@ -153,6 +175,10 @@ internal class StereoH264View(
             eyeOffsetHandle = GLES20.glGetUniformLocation(program, "uEyeOffset")
             eyeScaleHandle = GLES20.glGetUniformLocation(program, "uEyeScale")
             warpHandle = GLES20.glGetUniformLocation(program, "uWarp")
+            k1Handle = GLES20.glGetUniformLocation(program, "uK1")
+            k2Handle = GLES20.glGetUniformLocation(program, "uK2")
+            p1Handle = GLES20.glGetUniformLocation(program, "uP1")
+            p2Handle = GLES20.glGetUniformLocation(program, "uP2")
             lensCenterHandle = GLES20.glGetUniformLocation(program, "uLensCenter")
             calibrationPatternHandle = GLES20.glGetUniformLocation(program, "uCalibrationPattern")
             textureMatrixHandle = GLES20.glGetUniformLocation(program, "uTextureMatrix")
@@ -208,6 +234,10 @@ internal class StereoH264View(
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(samplerHandle, 0)
             GLES20.glUniform1f(warpHandle, lensStrength)
+            GLES20.glUniform1f(k1Handle, radialK1)
+            GLES20.glUniform1f(k2Handle, radialK2)
+            GLES20.glUniform1f(p1Handle, tangentialP1)
+            GLES20.glUniform1f(p2Handle, tangentialP2)
             GLES20.glUniform1f(calibrationPatternHandle, if (calibrationPattern) 1f else 0f)
             GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, transform, 0)
             val buffer = vertices ?: return
