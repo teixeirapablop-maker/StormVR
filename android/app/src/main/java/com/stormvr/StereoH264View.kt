@@ -30,6 +30,8 @@ internal class StereoH264View(
     private val framePending = AtomicBoolean(false)
     private var decoderSurface: Surface? = null
     private var decoderTexture: SurfaceTexture? = null
+    @Volatile private var configuredWidth = videoWidth
+    @Volatile private var configuredHeight = videoHeight
 
     init {
         setEGLContextClientVersion(2)
@@ -39,7 +41,14 @@ internal class StereoH264View(
     }
 
     fun setLayout(sideBySide: Boolean) { renderer.sideBySide = sideBySide }
-    fun setVideoSize(width: Int, height: Int) { queueEvent { decoderTexture?.setDefaultBufferSize(width.coerceAtLeast(2), height.coerceAtLeast(2)) } }
+    fun setVideoSize(width: Int, height: Int) {
+        val safeWidth = width.coerceAtLeast(2)
+        val safeHeight = height.coerceAtLeast(2)
+        if (configuredWidth == safeWidth && configuredHeight == safeHeight) return
+        configuredWidth = safeWidth
+        configuredHeight = safeHeight
+        queueEvent { decoderTexture?.setDefaultBufferSize(safeWidth, safeHeight) }
+    }
     fun setLensStrength(value: Float) { renderer.lensStrength = value.coerceIn(0f, 0.35f) }
     fun setIpd(value: Float) { renderer.ipd = value.coerceIn(48f, 72f) }
 
