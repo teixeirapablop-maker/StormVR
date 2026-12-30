@@ -63,8 +63,9 @@ public sealed class MainForm : Form
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                .Select(device => new AudioDeviceChoice(device.FriendlyName, device.ID)).ToList();
+            var devices = new List<AudioDeviceChoice> { new("Padrão do Windows", "") };
+            devices.AddRange(enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                .Select(device => new AudioDeviceChoice(device.FriendlyName, device.ID)));
             _audioDevice.DataSource = devices;
             _audioDevice.DisplayMember = nameof(AudioDeviceChoice.Name);
             _audioDevice.SelectedIndexChanged += (_, _) => _audioDeviceId = (_audioDevice.SelectedItem as AudioDeviceChoice)?.Id ?? "";
