@@ -48,6 +48,7 @@ class HandTrackingCameraController(
     private var fpsWindowStartMs = 0L
     private var fpsFrameCount = 0
     private var reportedFps = 0
+    private var lastMetricsAtMs = 0L
 
     private fun status(value: String) {
         if (value != lastStatus) { lastStatus = value; onStatus(value) }
@@ -127,13 +128,13 @@ class HandTrackingCameraController(
         }
         var source: Bitmap? = null
         var rotated: Bitmap? = null
+        val timestampMs = SystemClock.elapsedRealtime()
         try {
             source = proxy.toBitmap()
             rotated = rotateIfNeeded(source, proxy.imageInfo.rotationDegrees)
             val image = BitmapImageBuilder(rotated).build()
             val bitmaps = if (rotated === source) listOf(source) else listOf(source, rotated)
             pendingFrame.getAndSet(PendingFrame(image, bitmaps))?.let(::releaseFrame)
-            val timestampMs = SystemClock.elapsedRealtime()
             landmarker?.detectAsync(image, timestampMs)
         } catch (error: Exception) {
             if (rotated != null && rotated !== source && !rotated.isRecycled) rotated.recycle()
@@ -154,7 +155,10 @@ class HandTrackingCameraController(
             val nowMs = SystemClock.elapsedRealtime()
             val frameAgeMs = (nowMs - inputTimestampMs).coerceAtLeast(0L)
             updateFps(nowMs)
-            onMetrics(frameAgeMs, reportedFps)
+            if (nowMs - lastMetricsAtMs >= 250L) {
+                lastMetricsAtMs = nowMs
+                onMetrics(frameAgeMs, reportedFps)
+            }
             val hand = result.landmarks().firstOrNull()
             if (hand == null || hand.size < 21) {
                 pinchWasActive = false
@@ -179,7 +183,7 @@ class HandTrackingCameraController(
                 onGesture("pinch")
                 status("Pinça detectada • visão recentralizada")
             } else {
-                status("Mão rastreada • ${frameAgeMs} ms • $reportedFps FPS")
+                status("Mão rastreada • acompanhamento ativo")
             }
             pinchWasActive = pinchActive
         } finally { releasePendingFrame() }
