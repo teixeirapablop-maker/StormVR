@@ -14,13 +14,13 @@ internal class PcmAudioPlayer {
 
     @Synchronized
     fun accept(packet: ByteArray) {
-        if (packet.size < 16 || packet[0] != 83.toByte() || packet[1] != 86.toByte() ||
+        if (packet.size < 20 || packet[0] != 83.toByte() || packet[1] != 86.toByte() ||
             packet[2] != 65.toByte() || packet[3] != 49.toByte()) return
-        val header = ByteBuffer.wrap(packet, 4, 12).order(ByteOrder.LITTLE_ENDIAN)
+        val header = ByteBuffer.wrap(packet, 4, 16).order(ByteOrder.LITTLE_ENDIAN)
         val rate = header.int.coerceIn(8000, 96000)
         val channelCount = header.int.coerceIn(1, 2)
         header.long
-        val payloadSize = packet.size - 16
+        val payloadSize = packet.size - 20
         if (payloadSize <= 0 || payloadSize % (channelCount * 2) != 0) return
         if (track == null || sampleRate != rate || channels != channelCount) {
             stop()
@@ -44,7 +44,7 @@ internal class PcmAudioPlayer {
                 .build()
             track?.play()
         }
-        track?.write(packet, 16, payloadSize, AudioTrack.WRITE_NON_BLOCKING)
+        track?.write(packet, 20, payloadSize, AudioTrack.WRITE_NON_BLOCKING)
     }
 
     @Synchronized
