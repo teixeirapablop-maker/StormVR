@@ -1,6 +1,8 @@
 package com.stormvr
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -8,9 +10,12 @@ import android.hardware.SensorManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -18,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,6 +46,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val http = OkHttpClient()
     private var socket: WebSocket? = null
     private var paired = false
+    private var streamFrame by mutableStateOf<Bitmap?>(null)
+    private var receivedFrames by mutableIntStateOf(0)
     private var hasGyro by mutableStateOf(false)
     private var mode by mutableStateOf("gyro")
     private var yaw by mutableFloatStateOf(0f)
@@ -53,7 +62,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, mode, yaw, pitch, connection,
+                HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
                     onModeChange = { mode = it; refreshSensor() },
@@ -89,6 +98,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     }
                 }
             }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (bytes.size > 1500000) return
+                val data = bytes.toByteArray()
+                val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return
+                runOnUiThread {
+                    streamFrame = bitmap
+                    receivedFrames += 1
+                }
+            }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 runOnUiThread { paired = false; connection = "Falha: ${t.message ?: "verifique IP e firewall"}" }
             }
@@ -100,6 +118,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun disconnectHost() {
         paired = false
+        streamFrame = null
+        receivedFrames = 0
         socket?.close(1000, "User disconnected")
         socket = null
         connection = "PC não conectado"
@@ -146,12 +166,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 @Composable
 private fun HomeScreen(
     hasGyro: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
+    streamFrame: Bitmap?, receivedFrames: Int,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
 ) {
     var ip by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Midnight).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(Midnight).verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("STORMVR", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
         Text("YOUR VR SPACE", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)) {
@@ -170,8 +191,29 @@ private fun HomeScreen(
                 Text("Celular e PC precisam estar na mesma rede Wi-Fi.", color = Color.Gray, fontSize = 11.sp)
             }
         }
+        Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tela do PC • Preview", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(if (streamFrame != null) "AO VIVO" else "AGUARDANDO", color = if (streamFrame != null) Violet else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                if (streamFrame != null) {
+                    Image(
+                        bitmap = streamFrame.asImageBitmap(),
+                        contentDescription = "Transmissão da tela do computador",
+                        modifier = Modifier.fillMaxWidth().height(190.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Text("$receivedFrames quadros recebidos nesta conexão", color = Color.Gray, fontSize = 10.sp)
+                } else {
+                    Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                        Text("Conecte ao StormVR Desktop para receber a tela.", color = Color.Gray, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         Card(
-            Modifier.fillMaxWidth().weight(1f).pointerInput(mode) {
+            Modifier.fillMaxWidth().height(230.dp).pointerInput(mode) {
                 detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) }
             }, colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)
         ) {
@@ -190,6 +232,6 @@ private fun HomeScreen(
                 }
             }
         }
-        Text("StormVR • Wi-Fi pairing alpha", color = Color.Gray, fontSize = 11.sp)
+        Text("StormVR • Wi-Fi screen preview alpha", color = Color.Gray, fontSize = 11.sp)
     }
 }
