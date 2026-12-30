@@ -23,7 +23,7 @@ The model is processed locally; camera frames are not uploaded. The model asset 
 
 ## Motion response
 
-`HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (18 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral. A debounced thumb-index pinch gesture triggers recenter once per pinch, rather than repeatedly while the fingers remain together.
+`HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (25 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral; the hand panel also exposes an explicit “Calibrar centro da mão” control. A debounced thumb-index pinch gesture triggers recenter once per pinch, rather than repeatedly while the fingers remain together. After tracking loss, the first confident position is re-anchored against the last valid yaw/pitch, so reacquisition should not snap the view to a new center. This is a software continuity strategy, not a guarantee against every camera-coordinate discontinuity.
 
 ## Response profiles
 
