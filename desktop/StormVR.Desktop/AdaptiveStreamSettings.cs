@@ -34,4 +34,33 @@ internal sealed class AdaptiveStreamSettings
             };
         }
     }
+
+    public (int Width, int Height, int BitrateKbps, int FrameIntervalMs, StreamQuality Quality) SnapshotH264(int sourceWidth, int sourceHeight)
+    {
+        lock (_gate)
+        {
+            var tierWidth = _quality switch
+            {
+                StreamQuality.Low => 320,
+                StreamQuality.Medium => 480,
+                _ => 640
+            };
+            var width = Math.Min(Math.Min(_maxWidth, sourceWidth), tierWidth) & ~1;
+            width = Math.Max(160, width);
+            var height = Math.Max(90, (int)Math.Round(sourceHeight * (width / (double)sourceWidth)) & ~1);
+            var bitrate = _quality switch
+            {
+                StreamQuality.Low => 450,
+                StreamQuality.Medium => 900,
+                _ => 1600
+            };
+            var interval = _quality switch
+            {
+                StreamQuality.Low => 160,
+                StreamQuality.Medium => 110,
+                _ => 83
+            };
+            return (width, height, bitrate, interval, _quality);
+        }
+    }
 }
