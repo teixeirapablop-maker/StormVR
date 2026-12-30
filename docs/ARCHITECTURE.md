@@ -22,7 +22,8 @@ The applications communicate over a versioned protocol. Wi-Fi is the first trans
 
 - **Host UI:** pairing, display selection, quality presets, and session controls.
 - **Capture:** desktop/display capture.
-- **Encoder:** hardware-accelerated encoding when available, software fallback where practical.
+- **Encoder:** versioned media pipeline; hardware-accelerated H.264 encoding is planned, with software fallback where practical.
+- **Video framing:** SVF1 envelope carries codec ID and capture timestamp so JPEG and future H.264 payloads are unambiguous.
 - **Session server:** discovery, pairing, capability negotiation, and stream lifecycle.
 - **Transport:** Wi-Fi first, USB adapter behind the same interface.
 
