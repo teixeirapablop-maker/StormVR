@@ -20,7 +20,7 @@ internal class H264SurfaceDecoder(
     private var lastPresentationTimeUs = 0L
 
     @Synchronized
-    fun decode(accessUnit: ByteArray) {
+    fun decode(accessUnit: ByteArray, senderTimestampMs: Long) {
         if (accessUnit.isEmpty()) return
         if (codec == null) {
             val parameterSets = findParameterSets(accessUnit) ?: return
@@ -45,14 +45,14 @@ internal class H264SurfaceDecoder(
         if (inputIndex >= 0) {
             val input = decoder.getInputBuffer(inputIndex)
             if (input == null) {
-                decoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs(), 0)
+                decoder.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs(senderTimestampMs), 0)
             } else {
                 input.clear()
                 if (accessUnit.size <= input.remaining()) {
                     input.put(accessUnit)
-                    decoder.queueInputBuffer(inputIndex, 0, accessUnit.size, nextPresentationTimeUs(), 0)
+                    decoder.queueInputBuffer(inputIndex, 0, accessUnit.size, presentationTimeUs(senderTimestampMs), 0)
                 } else {
-                    decoder.queueInputBuffer(inputIndex, 0, 0, nextPresentationTimeUs(), 0)
+                    decoder.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs(senderTimestampMs), 0)
                 }
             }
         }
@@ -61,13 +61,14 @@ internal class H264SurfaceDecoder(
         while (true) {
             val outputIndex = decoder.dequeueOutputBuffer(info, 0)
             if (outputIndex < 0) break
-            decoder.releaseOutputBuffer(outputIndex, true)
+            val renderAtNs = MediaTimeline.toElapsedRealtimeNanos(info.presentationTimeUs / 1_000L)
+            decoder.releaseOutputBuffer(outputIndex, renderAtNs)
         }
     }
 
-    private fun nextPresentationTimeUs(): Long {
-        val now = SystemClock.elapsedRealtimeNanos() / 1_000L
-        lastPresentationTimeUs = maxOf(now, lastPresentationTimeUs + 1L)
+    private fun presentationTimeUs(senderTimestampMs: Long): Long {
+        val dueUs = MediaTimeline.toElapsedRealtimeNanos(senderTimestampMs, 0L) / 1_000L
+        lastPresentationTimeUs = maxOf(dueUs, lastPresentationTimeUs + 1L)
         return lastPresentationTimeUs
     }
 
