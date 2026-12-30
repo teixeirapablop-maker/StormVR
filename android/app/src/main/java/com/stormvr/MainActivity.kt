@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -207,12 +208,19 @@ private fun HomeScreen(
     var viewMode by remember { mutableStateOf("normal") }
     var ipd by remember { mutableFloatStateOf(64f) }
     var cinemaMode by remember { mutableStateOf(false) }
+    var environment by remember { mutableStateOf("Espaço") }
+    val environmentColors = when (environment) {
+        "Cinema" -> listOf(Color(0xFF09070D), Color(0xFF24121D), Color(0xFF050509))
+        "Montanhas" -> listOf(Color(0xFF10243A), Color(0xFF52677A), Color(0xFF18202B))
+        "Aurora" -> listOf(Color(0xFF071B2A), Color(0xFF174B55), Color(0xFF160F35))
+        else -> listOf(Color(0xFF020617), Color(0xFF101B3C), Color(0xFF03040B))
+    }
     BackHandler(enabled = immersive) { onImmersiveChange(false) }
     if (immersive) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(environmentColors)), contentAlignment = Alignment.Center) {
             if (streamFrame != null) {
                 Row(
-                    Modifier.fillMaxSize().padding(horizontal = ((ipd - 48f) / 24f * 18f).dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(horizontal = ((ipd - 48f) / 24f * 18f).dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -220,7 +228,11 @@ private fun HomeScreen(
                     Image(streamFrame.asImageBitmap(), "Olho direito", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
                 }
             } else {
-                Text("Aguardando vídeo do PC...", color = Color.White)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("STORMVR", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                    Text("Ambiente: $environment", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
+                    Text("Aguardando vídeo do PC...", color = Color.White.copy(alpha = 0.8f))
+                }
             }
             TextButton(onClick = { onImmersiveChange(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                 Text("SAIR DO VR", color = Color.White)
@@ -255,6 +267,12 @@ private fun HomeScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Tela do PC • Preview", color = Color.White, fontWeight = FontWeight.Bold)
                     Text(if (streamFrame != null) "AO VIVO" else "AGUARDANDO", color = if (streamFrame != null) Violet else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("Ambiente imersivo", color = Color.White, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Espaço", "Cinema", "Montanhas", "Aurora").forEach { scene ->
+                        FilterChip(selected = environment == scene, onClick = { environment = scene }, label = { Text(scene, fontSize = 10.sp) })
+                    }
                 }
                 if (streamFrame != null) {
                     if (viewMode == "vr") {
