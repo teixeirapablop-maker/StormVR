@@ -106,7 +106,7 @@ class HandTrackingCameraController(
                     .setMinHandDetectionConfidence(0.55f)
                     .setMinHandPresenceConfidence(0.50f)
                     .setMinTrackingConfidence(0.50f)
-                    .setResultListener { result, timestampMs -> handleResult(result, timestampMs) }
+                    .setResultListener { result, _ -> handleResult(result, result.timestampMs()) }
                     .setErrorListener { error ->
                         releasePendingFrame()
                         status("Falha no reconhecimento: ${error.message ?: "erro"}")
@@ -135,7 +135,7 @@ class HandTrackingCameraController(
             val image = BitmapImageBuilder(rotated).build()
             val bitmaps = if (rotated === source) listOf(source) else listOf(source, rotated)
             pendingFrame.getAndSet(PendingFrame(image, bitmaps))?.let(::releaseFrame)
-            landmarker?.detectAsync(timestampMs, image)
+            landmarker?.detectAsync(image, timestampMs)
         } catch (error: Exception) {
             if (rotated != null && rotated !== source && !rotated.isRecycled) rotated.recycle()
             if (source != null && !source.isRecycled) source.recycle()
