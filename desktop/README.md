@@ -69,3 +69,10 @@ This mode requires SteamVR and a VR application actively rendering. It is not ze
 ### Audio controls
 
 The desktop companion lists active Windows playback endpoints in the **CAPTURAR ÁUDIO DE** selector. The selected endpoint is captured with WASAPI loopback; if no endpoint is selected, StormVR uses the Windows default multimedia output. On Android, the **Áudio do PC** panel controls playback volume and mute. Audio is buffered in a bounded queue to favor live playback over delayed audio. Android periodically estimates the PC-to-phone clock offset using a four-timestamp exchange. PCM playback uses a bounded queue and a small playback-speed correction to absorb clock drift. This is an alpha mechanism, not a measured A/V sync guarantee or a high-quality asynchronous resampler. Android also has an optional head-tracked binaural approximation for a virtual source fixed in front of the listener. It is not an individualized measured HRTF and should be treated as experimental.
+
+
+## USB tethering
+
+StormVR Desktop listens on all IPv4 interfaces on TCP port 8765. The connection panel automatically refreshes and lists the PC's Wi-Fi and USB/RNDIS IPv4 addresses. To connect by cable, connect the Android phone to Windows, enable **USB tethering / Compartilhamento USB** in Android network settings, then type the Windows address shown on the **USB/RNDIS** line into the StormVR Android app and use the regular pairing code. The protocol, video, tracking, and audio paths are unchanged.
+
+This is USB tethering over RNDIS, not a direct USB serial link. Android requires the user to enable tethering; StormVR cannot switch it on silently. If Windows labels the interface differently, check **OUTRAS REDES**. Wi-Fi remains available as fallback. Test with the actual phone and PC before treating USB connectivity as validated.
