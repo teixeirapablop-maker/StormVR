@@ -32,6 +32,12 @@ class HandTrackingEngine(
         private var filtered = 0f
         private var filteredDerivative = 0f
 
+        fun configure(minimumCutoff: Float, speedResponse: Float) {
+            minCutoff = minimumCutoff
+            beta = speedResponse
+            reset()
+        }
+
         fun reset() {
             initialized = false
             lastTime = 0L
