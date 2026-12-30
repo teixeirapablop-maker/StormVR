@@ -10,7 +10,7 @@ The Windows CI job configures this folder with CMake and downloads the pinned Va
 
 1. Install SteamVR.
 2. Copy the generated `stormvr` driver folder to a permanent location.
-3. Run SteamVR's `vrpathreg.exe adddriver <full-path-to-stormvr-folder>`.
+3. Run `Install-StormVR-OpenVRDriver.ps1` from the packaged driver folder in PowerShell. It locates SteamVR's `vrpathreg.exe` and registers the driver. Alternatively, run `vrpathreg.exe adddriver <full-path-to-stormvr-folder>` manually.
 4. Restart SteamVR and check its headset status.
 5. Select SteamVR as the active OpenXR runtime if you want OpenXR apps to route through it.
 
