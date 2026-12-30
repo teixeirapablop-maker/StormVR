@@ -19,6 +19,9 @@ public sealed class MainForm : Form
     private readonly Label _pairCode;
     private readonly Label _tracking;
     private volatile bool _sideBySideInput;
+    private volatile bool _stereoSceneEnabled;
+    private readonly object _trackingGate = new();
+    private (double X, double Y, double Z, double W) _latestOrientation = (0, 0, 0, 1);
     private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly string _code = Random.Shared.Next(100000, 1000000).ToString();
@@ -26,7 +29,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "StormVR Desktop";
-        Width = 760; Height = 500; MinimumSize = new Size(620, 440);
+        Width = 760; Height = 560; MinimumSize = new Size(620, 500);
         BackColor = Color.FromArgb(8, 11, 22); ForeColor = Color.White;
         StartPosition = FormStartPosition.CenterScreen;
 
@@ -38,8 +41,10 @@ public sealed class MainForm : Form
         _tracking = new Label { Text = "Aguardando dados de movimento...", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 275) };
         var sbsInput = new CheckBox { Text = "A tela do PC já está em Side-by-Side (SBS) — enviar estéreo", AutoSize = true, Location = new Point(32, 315), ForeColor = Color.FromArgb(190, 180, 255), BackColor = BackColor };
         sbsInput.CheckedChanged += (_, _) => _sideBySideInput = sbsInput.Checked;
-        var note = new Label { Text = "No modo SBS, deixe um conteúdo VR lado a lado em tela cheia no PC. O StormVR recorta cada metade para o olho correspondente. Isso não converte vídeo 2D em 3D.", AutoSize = false, Width = 660, Height = 55, Location = new Point(32, 350), ForeColor = Color.Gray };
-        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, note]);
+        var stereoScene = new CheckBox { Text = "Gerar cena de teste 3D estéreo real (duas câmeras / dois olhos)", AutoSize = true, Location = new Point(32, 350), ForeColor = Color.FromArgb(110, 220, 255), BackColor = BackColor };
+        stereoScene.CheckedChanged += (_, _) => _stereoSceneEnabled = stereoScene.Checked;
+        var note = new Label { Text = "A cena 3D gera perspectivas independentes para cada olho e acompanha a orientação recebida do celular. Desative para transmitir a área de trabalho normal. O modo SBS acima é apenas passthrough de conteúdo já estéreo.", AutoSize = false, Width = 660, Height = 70, Location = new Point(32, 385), ForeColor = Color.Gray };
+        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, note]);
         Shown += (_, _) => StartHost();
         FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); };
     }
@@ -129,7 +134,7 @@ public sealed class MainForm : Form
                             var requestedCodecs = root.TryGetProperty("videoCodecs", out var codecs) && codecs.ValueKind == JsonValueKind.Array
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
-                            var stereoLayout = _sideBySideInput ? "side_by_side" : "mono";
+                            var stereoLayout = (_sideBySideInput || _stereoSceneEnabled) ? "side_by_side" : "mono";
                             if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono")
                             {
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
@@ -165,9 +170,15 @@ public sealed class MainForm : Form
                                     _ = StreamDesktop(socket, token, jpegSettings);
                                 }
                             }
+                            else if (_stereoSceneEnabled)
+                            {
+                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = "side_by_side", targetFps = 12, maxWidth = 960 }, token);
+                                _ = StreamStereoScene(socket, token, jpegSettings);
+                                SetStatus("Cena 3D estéreo ativa • duas perspectivas independentes");
+                            }
                             else
                             {
-                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
+                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, targetFps = 12, maxWidth = 960 }, token);
                                 _ = StreamDesktop(socket, token, jpegSettings);
                             }
                         }
@@ -175,6 +186,7 @@ public sealed class MainForm : Form
                     else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
                     {
                         var mode = root.TryGetProperty("mode", out var m) ? m.GetString() : "unknown";
+                        lock (_trackingGate) _latestOrientation = (x, y, z, w);
                         SetTracking($"Tracking recebido • {mode} • quaternion ({x:F2}, {y:F2}, {z:F2}, {w:F2})");
                     }
                     else if (type == "stream_feedback" && paired)
@@ -202,6 +214,40 @@ public sealed class MainForm : Form
         }
     }
 
+
+    private async Task StreamStereoScene(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings)
+    {
+        // True stereo demo: render two independent eye cameras, then pack them side by side.
+        while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
+        {
+            try
+            {
+                var profile = settings.Snapshot();
+                (double X, double Y, double Z, double W) pose;
+                lock (_trackingGate) pose = _latestOrientation;
+                var width = Math.Min(960, profile.MaxWidth) & ~1;
+                var height = Math.Max(360, (int)Math.Round(width * 9d / 16d)) & ~1;
+                var jpeg = StereoSceneRenderer.RenderJpeg(width, height, pose.X, pose.Y, pose.Z, pose.W);
+                if (jpeg.Length > 1500000)
+                {
+                    await Task.Delay(200, token);
+                    continue;
+                }
+                var packet = new byte[16 + jpeg.Length];
+                packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
+                packet[4] = 1;
+                BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8),
+                    (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
+                await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                await Task.Delay(Math.Max(83, profile.FrameIntervalMs), token);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (WebSocketException) { return; }
+            catch (IOException) { return; }
+            catch (Exception) { await Task.Delay(300, token); }
+        }
+    }
 
     private static async Task StreamDesktop(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings)
     {
