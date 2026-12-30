@@ -229,7 +229,9 @@ public sealed class MainForm : Form
                     }
                     else if (type == "connection_ping" && paired)
                     {
-                        await Send(socket, new { version = 1, type = "connection_pong" }, token);
+                        var pingTimestamp = root.TryGetProperty("timestampMs", out var pingTimeValue) && pingTimeValue.TryGetInt64(out var parsedPingTime)
+                            ? parsedPingTime : 0L;
+                        await Send(socket, new { version = 1, type = "connection_pong", timestampMs = pingTimestamp }, token);
                     }
                     else if (type == "connection_pong" && paired)
                     {
@@ -266,9 +268,17 @@ public sealed class MainForm : Form
                             ? Math.Clamp(parsedFps, 0d, 60d) : 0d;
                         var requestedWidth = root.TryGetProperty("maxWidth", out var widthValue) && widthValue.TryGetInt32(out var parsedWidth)
                             ? Math.Clamp(parsedWidth, 320, 1280) : 640;
-                        var quality = clientFps < 8d ? StreamQuality.Low : clientFps < 11d ? StreamQuality.Medium : StreamQuality.High;
+                        var rttMs = root.TryGetProperty("clientRttMs", out var rttValue) && rttValue.TryGetDouble(out var parsedRtt)
+                            ? parsedRtt : -1d;
+                        var jitterMs = root.TryGetProperty("clientJitterMs", out var jitterValue) && jitterValue.TryGetDouble(out var parsedJitter)
+                            ? parsedJitter : -1d;
+                        var quality = clientFps < 8d || rttMs > 220d || jitterMs > 70d
+                            ? StreamQuality.Low
+                            : clientFps < 11d || rttMs > 120d || jitterMs > 35d
+                                ? StreamQuality.Medium : StreamQuality.High;
                         jpegSettings.Update(requestedWidth, quality);
-                        SetTracking($"Vídeo adaptativo • {clientFps:F1} FPS no celular • {quality}");
+                        var link = rttMs >= 0d ? $" • RTT {rttMs:F0} ms • jitter {Math.Max(0d, jitterMs):F0} ms" : "";
+                        SetTracking($"Vídeo adaptativo • {clientFps:F1} FPS no celular • {quality}{link}");
                     }
                 }
             }
