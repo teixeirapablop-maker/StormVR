@@ -67,8 +67,9 @@ public sealed class MainForm : Form
                 .Select(device => new AudioDeviceChoice(device.FriendlyName, device.ID)).ToList();
             _audioDevice.DataSource = devices;
             _audioDevice.DisplayMember = nameof(AudioDeviceChoice.Name);
-            if (devices.Count > 0) _audioDevice.SelectedIndex = 0;
             _audioDevice.SelectedIndexChanged += (_, _) => _audioDeviceId = (_audioDevice.SelectedItem as AudioDeviceChoice)?.Id ?? "";
+            if (devices.Count > 0) _audioDevice.SelectedIndex = 0;
+            _audioDeviceId = (_audioDevice.SelectedItem as AudioDeviceChoice)?.Id ?? "";
         }
         catch (Exception ex) { SetStatus($"Não foi possível listar saídas de áudio: {ex.Message}"); }
         var note = new Label { Text = "A captura do compositor usa uma ponte OpenVR/D3D11 separada e envia os olhos esquerdo e direito em SBS. Requer SteamVR ativo e um aplicativo VR renderizando. A captura VR View continua disponível como alternativa.", AutoSize = false, Width = 710, Height = 90, Location = new Point(32, 520), ForeColor = Color.Gray };
