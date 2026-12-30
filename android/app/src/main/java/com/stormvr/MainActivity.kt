@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var streamCodec by mutableStateOf("JPEG")
     private var streamFps by mutableFloatStateOf(0f)
     private var lastFrameAtMs = 0L
+    private var lastFeedbackAtMs = 0L
     private var h264Decoder: H264SurfaceDecoder? = null
     private var h264Surface: Surface? = null
     private var streamWidth = 640
@@ -168,30 +169,30 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     val accessUnit = packet.copyOfRange(offset, packet.size)
                     handleH264AccessUnit(accessUnit)
                     val now = android.os.SystemClock.elapsedRealtime()
+                    val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
+                        1000f / (now - lastFrameAtMs).toFloat() else streamFps
                     runOnUiThread {
                         receivedFrames += 1
-                        if (lastFrameAtMs > 0L) {
-                            val delta = now - lastFrameAtMs
-                            if (delta > 0L) streamFps = 1000f / delta.toFloat()
-                        }
+                        if (measuredFps > 0f) streamFps = measuredFps
                         lastFrameAtMs = now
                         streamCodec = "H264"
                     }
+                    sendStreamFeedback(webSocket, measuredFps)
                     return
                 }
                 if (codec != 1) return
                 val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset) ?: return
                 val now = android.os.SystemClock.elapsedRealtime()
+                val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
+                    1000f / (now - lastFrameAtMs).toFloat() else streamFps
                 runOnUiThread {
                     streamFrame = bitmap
                     receivedFrames += 1
-                    if (lastFrameAtMs > 0L) {
-                        val delta = now - lastFrameAtMs
-                        if (delta > 0L) streamFps = 1000f / delta.toFloat()
-                    }
+                    if (measuredFps > 0f) streamFps = measuredFps
                     lastFrameAtMs = now
                     streamCodec = "JPEG"
                 }
+                sendStreamFeedback(webSocket, measuredFps)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 runOnUiThread { paired = false; connection = "Falha: ${t.message ?: "verifique IP e firewall"}" }
@@ -200,6 +201,25 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 runOnUiThread { paired = false; connection = "Desconectado" }
             }
         })
+    }
+
+    private fun sendStreamFeedback(webSocket: WebSocket, measuredFps: Float) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastFeedbackAtMs < 2000L) return
+        lastFeedbackAtMs = now
+        val safeFps = measuredFps.coerceIn(0f, 60f)
+        val maxWidth = when {
+            safeFps < 8f -> 480
+            safeFps < 11f -> 720
+            else -> 960
+        }
+        val feedback = JSONObject()
+            .put("version", 1)
+            .put("type", "stream_feedback")
+            .put("clientFps", safeFps.toDouble())
+            .put("maxWidth", maxWidth)
+            .put("timestampMs", now)
+        webSocket.send(feedback.toString())
     }
 
     @Synchronized
