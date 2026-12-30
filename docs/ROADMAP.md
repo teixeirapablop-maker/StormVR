@@ -38,7 +38,9 @@
 - [x] Add Android monotonic heartbeat RTT and jitter measurements and report them with stream feedback.
 - [x] Adapt JPEG resolution, quality, and cadence using client FPS, RTT, and jitter.
 - [x] Adapt H.264 capture cadence using the same feedback-driven quality tier (encoder resolution/bitrate remain fixed).
-- [ ] Add measured available-bandwidth estimation and dynamic H.264 bitrate/resolution reconfiguration.
+- [x] Report observed incoming video throughput from Android to Windows (delivered bitrate telemetry; not unused link capacity).
+- [x] Reconfigure H.264 encoder bitrate, resolution, and capture cadence between frames using feedback-driven quality tiers; announce dimensions and recreate Android decoder on resolution changes.
+- [ ] Measure available link capacity separately and tune H.264 profile thresholds on real Wi-Fi/USB links.
 
 ## Milestone 3 — VR experience
 - [x] Basic side-by-side duplicate preview (alpha; not true stereoscopic depth).
@@ -147,3 +149,12 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [ ] Validate metrics against real Wi-Fi and USB tethering conditions and tune thresholds on target hardware.
 - [ ] Implement available-bandwidth estimation and safe dynamic H.264 bitrate/resolution changes.
 - [ ] Measure true glass-to-glass latency with an external measurement method; heartbeat RTT is not video latency.
+
+
+## Adaptive H.264 reconfiguration milestone (alpha)
+- [x] Measure rolling SVF1 video receive throughput on Android and report it to Windows.
+- [x] Add Low / Medium / High H.264 profiles (resolution, bitrate, and capture interval).
+- [x] Restart FFmpeg with the selected profile during an active session and announce updated dimensions/bitrate.
+- [x] Recreate the Android MediaCodec decoder when H.264 dimensions change.
+- [ ] Validate seamless keyframe recovery and quality transitions on the target phone/PC over Wi-Fi and USB.
+- [ ] Implement a real link-capacity estimator; delivered throughput alone is not available-bandwidth measurement.
