@@ -140,6 +140,7 @@ public sealed class MainForm : Form
                 var buffer = new byte[8192];
                 var paired = false;
                 var jpegSettings = new AdaptiveStreamSettings();
+                var congestionController = new AdaptiveCongestionController();
                 while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
                 {
                     using var message = new MemoryStream();
@@ -259,10 +260,7 @@ public sealed class MainForm : Form
                             ? parsedJitter : -1d;
                         var receiveMbps = root.TryGetProperty("clientReceiveMbps", out var throughputValue) && throughputValue.TryGetDouble(out var parsedThroughput)
                             ? Math.Clamp(parsedThroughput, 0d, 1000d) : 0d;
-                        var quality = clientFps < 8d || rttMs > 220d || jitterMs > 70d
-                            ? StreamQuality.Low
-                            : clientFps < 11d || rttMs > 120d || jitterMs > 35d
-                                ? StreamQuality.Medium : StreamQuality.High;
+                        var quality = congestionController.Update(clientFps, rttMs, jitterMs, receiveMbps);
                         jpegSettings.Update(requestedWidth, quality);
                         var link = rttMs >= 0d ? $" • RTT {rttMs:F0} ms • jitter {Math.Max(0d, jitterMs):F0} ms" : "";
                         SetTracking($"Vídeo adaptativo • {clientFps:F1} FPS • recebido {receiveMbps:F2} Mbps • {quality}{link}");
