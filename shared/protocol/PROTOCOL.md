@@ -194,3 +194,7 @@ The immersive viewer also includes a shader-generated optical test pattern (grid
 
 ### Calibração óptica local no Android
 Os parâmetros de lente são locais ao dispositivo e não alteram o protocolo de rede. No caminho H.264/OpenGL, cada olho recebe centro óptico independente e correção geométrica radial/tangencial (K1, K2, P1, P2). Perfis nomeados armazenam IPD, intensidade radial, coeficientes e centros dos dois olhos no SharedPreferences. O perfil inicial Shinecon é apenas uma base genérica; os valores devem ser ajustados visualmente no headset real.
+
+
+### Paridade óptica entre codecs
+A visualização JPEG aplica uma malha de pré-distorção 40×40 por olho usando os mesmos coeficientes radiais K1/K2, tangenciais P1/P2 e centros independentes usados no caminho H.264/OpenGL. Isso mantém os controles ópticos consistentes entre codecs; o custo de renderização JPEG e a qualidade visual precisam de validação em hardware real.
