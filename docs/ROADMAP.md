@@ -190,3 +190,11 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [ ] Persist calibration values per device after physical validation.
 - [x] Persist the Shinecon optical calibration profile locally across app launches (single-device profile; no cloud sync or automatic headset detection).
 - [x] Add a shader-generated optical grid/ring/cross test pattern that passes through the same warp as each eye's video.
+
+
+## Calibração geométrica e perfis de headset (implementado em código)
+- O visor H.264 aplica um modelo geométrico radial e tangencial por olho, baseado em coeficientes K1/K2 e P1/P2, além do ajuste radial legado e dos centros ópticos independentes.
+- A tela imersiva permite ajustar os coeficientes e salvar vários perfis locais nomeados, incluindo o perfil inicial “Shinecon padrão”.
+- Os perfis guardam IPD, intensidade radial, K1/K2, P1/P2 e centros X/Y de cada olho. A seleção restaura os parâmetros; o reset retorna ao perfil padrão.
+- Os valores padrão são pontos de partida genéricos, não medições ópticas certificadas do Shinecon. A calibração visual e o conforto precisam ser validados no headset físico.
+- A correção geométrica avançada está no caminho H.264/OpenGL; o caminho JPEG mantém a correção radial anterior.
