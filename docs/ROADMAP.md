@@ -151,6 +151,12 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [ ] Measure true glass-to-glass latency with an external measurement method; heartbeat RTT is not video latency.
 
 
+## H.264 decoder recovery milestone (alpha)
+- [x] Cache SPS/PPS parameter sets across access units.
+- [x] Wait for an IDR keyframe before initializing or resuming decoder input.
+- [x] Reset MediaCodec after runtime errors or repeated input starvation and recover on a later IDR.
+- [ ] Validate resolution/bitrate transitions and keyframe recovery on the target Android phone.
+
 ## Adaptive H.264 reconfiguration milestone (alpha)
 - [x] Add hysteresis-based quality-tier control (two degraded samples to step down; five healthy samples to step up).
 - [x] Include receive FPS, RTT, jitter, and observed delivered throughput in quality-tier decisions.
