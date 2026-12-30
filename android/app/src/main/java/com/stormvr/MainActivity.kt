@@ -49,6 +49,12 @@ import org.json.JSONObject
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import kotlin.concurrent.thread
 
 private val Midnight = Color(0xFF080B16)
 private val SurfaceDark = Color(0xFF151D30)
@@ -132,6 +138,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var yawOffset = 0f
     private var pitchOffset = 0f
     private var connection by mutableStateOf("PC não conectado")
+    private var discoveredIp by mutableStateOf("")
+    private var discoveryStatus by mutableStateOf("")
+    @Volatile private var discoveryThread: Thread? = null
     private var immersiveActive by mutableStateOf(false)
     private var lastSensorTimestamp = 0L
     private var hasRotationVector = false
@@ -146,12 +155,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamFps, immersiveActive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamFps, immersiveActive,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
                     onVideoSurfaceDestroyed = ::onVideoSurfaceDestroyed,
                     onConnect = ::connectToHost,
+                    onDiscover = ::discoverHost,
+                    onUseDiscovered = { discoveredIp.takeIf { it.isNotBlank() } },
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
                     onModeChange = { mode = it; refreshSensor() },
@@ -190,6 +201,67 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
         } else {
             View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
+
+    private fun discoverHost() {
+        discoveryThread?.interrupt()
+        discoveredIp = ""
+        discoveryStatus = "Procurando StormVR Desktop na rede..."
+        discoveryThread = thread(name = "StormVR-Discovery", isDaemon = true) {
+            val found = LinkedHashSet<String>()
+            try {
+                DatagramSocket().use { udp ->
+                    udp.broadcast = true
+                    udp.soTimeout = 350
+                    val payload = "STORMVR_DISCOVER_V1".toByteArray(Charsets.UTF_8)
+                    val targets = LinkedHashSet<InetAddress>()
+                    targets.add(InetAddress.getByName("255.255.255.255"))
+                    runCatching {
+                        val interfaces = NetworkInterface.getNetworkInterfaces()
+                        while (interfaces.hasMoreElements()) {
+                            val network = interfaces.nextElement()
+                            if (!network.isUp || network.isLoopback) continue
+                            for (entry in network.interfaceAddresses) {
+                                val broadcast = entry.broadcast
+                                if (entry.address is Inet4Address && broadcast is Inet4Address)
+                                    targets.add(broadcast)
+                            }
+                        }
+                    }
+                    for (target in targets) {
+                        runCatching { udp.send(DatagramPacket(payload, payload.size, target, 8764)) }
+                    }
+                    val deadline = System.currentTimeMillis() + 3200L
+                    while (!Thread.currentThread().isInterrupted && System.currentTimeMillis() < deadline) {
+                        try {
+                            val buffer = ByteArray(2048)
+                            val packet = DatagramPacket(buffer, buffer.size)
+                            udp.receive(packet)
+                            val response = JSONObject(String(packet.data, 0, packet.length, Charsets.UTF_8))
+                            if (response.optInt("version") == 1 && response.optString("type") == "discovery_response") {
+                                val ip = response.optString("hostIp").trim()
+                                if (ip.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) found.add(ip)
+                            }
+                        } catch (_: java.net.SocketTimeoutException) { }
+                        catch (_: Exception) { }
+                    }
+                }
+            } catch (e: Exception) {
+                if (!Thread.currentThread().isInterrupted) {
+                    runOnUiThread { discoveryStatus = "Busca falhou • digite o IP manualmente" }
+                }
+            }
+            if (!Thread.currentThread().isInterrupted) {
+                runOnUiThread {
+                    discoveredIp = found.firstOrNull().orEmpty()
+                    discoveryStatus = when {
+                        found.size > 1 -> "Vários PCs encontrados • usando " + found.first()
+                        found.size == 1 -> "PC encontrado: " + found.first()
+                        else -> "Nenhum PC encontrado • confira rede/firewall ou digite o IP"
+                    }
+                }
+            }
         }
     }
 
@@ -394,7 +466,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onResume() { super.onResume(); panoramaView?.onResume(); refreshSensor() }
     override fun onPause() { panoramaView?.onPause(); sensors.unregisterListener(this); super.onPause() }
-    override fun onDestroy() { disconnectHost(); pcmAudioPlayer.close(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { discoveryThread?.interrupt(); disconnectHost(); pcmAudioPlayer.close(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (mode != "gyro") return
@@ -473,14 +545,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
 @Composable
 private fun HomeScreen(
-    hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
+    hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String, discoveredIp: String, discoveryStatus: String,
     streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
     receivedFrames: Int, streamCodec: String, streamFps: Float, immersive: Boolean,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
     onVideoSurfaceDestroyed: () -> Unit,
-    onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
+    onConnect: (String, String) -> Unit, onDiscover: () -> Unit, onUseDiscovered: () -> String?, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit,
     audioVolume: Float, audioMuted: Boolean, audioSpatialEnabled: Boolean, onAudioSpatialChange: (Boolean) -> Unit, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,
     onDrag: (Float, Float) -> Unit
@@ -561,11 +633,19 @@ private fun HomeScreen(
                 OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(),
                     label = { Text("Código de pareamento") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true)
+                OutlinedButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth()) { Text("BUSCAR PC AUTOMATICAMENTE") }
+                if (discoveryStatus.isNotBlank()) Text(discoveryStatus, color = Color.LightGray, fontSize = 12.sp)
+                if (discoveredIp.isNotBlank()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("PC: $discoveredIp", color = Violet, fontSize = 13.sp)
+                        TextButton(onClick = { onUseDiscovered()?.let { ip = it } }) { Text("Usar este IP") }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onConnect(ip.trim(), code) }, modifier = Modifier.weight(1f)) { Text("Conectar") }
                     OutlinedButton(onClick = onDisconnect) { Text("Desconectar") }
                 }
-                Text("Celular e PC precisam estar na mesma rede Wi-Fi.", color = Color.Gray, fontSize = 11.sp)
+                Text("Busca automática por Wi-Fi ou USB tethering. Se não encontrar, digite o IP exibido no PC.", color = Color.Gray, fontSize = 11.sp)
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)) {
