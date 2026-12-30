@@ -81,8 +81,9 @@ internal class StereoH264View(
             val vertex = compile(GLES20.GL_VERTEX_SHADER, """
                 attribute vec2 aPosition;
                 attribute vec2 aUv;
+                uniform mat4 uTextureMatrix;
                 varying vec2 vUv;
-                void main() { vUv = aUv; gl_Position = vec4(aPosition, 0.0, 1.0); }
+                void main() { vUv = (uTextureMatrix * vec4(aUv, 0.0, 1.0)).xy; gl_Position = vec4(aPosition, 0.0, 1.0); }
             """.trimIndent())
             val fragment = compile(GLES20.GL_FRAGMENT_SHADER, """
                 #extension GL_OES_EGL_image_external : require
@@ -117,7 +118,8 @@ internal class StereoH264View(
             samplerHandle = GLES20.glGetUniformLocation(program, "uVideo")
             eyeOffsetHandle = GLES20.glGetUniformLocation(program, "uEyeOffset")
             eyeScaleHandle = GLES20.glGetUniformLocation(program, "uEyeScale")
-            warpHandle = GLES20.glGetUniformLocation(program, "uWarp")\n            textureMatrixHandle = GLES20.glGetUniformLocation(program, "uTextureMatrix")
+            warpHandle = GLES20.glGetUniformLocation(program, "uWarp")
+            textureMatrixHandle = GLES20.glGetUniformLocation(program, "uTextureMatrix")
 
             val data = floatArrayOf(
                 -1f, -1f, 0f, 1f,
@@ -137,14 +139,21 @@ internal class StereoH264View(
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
-            val oldSurface = decoderSurface\n            val oldTexture = decoderTexture\n            val st = SurfaceTexture(textureId)
+            val oldSurface = decoderSurface
+            val oldTexture = decoderTexture
+            val st = SurfaceTexture(textureId)
             st.setDefaultBufferSize(videoWidth.coerceAtLeast(2), videoHeight.coerceAtLeast(2))
             st.setOnFrameAvailableListener(this@StereoH264View)
             surfaceTexture = st
             val output = Surface(st)
             decoderTexture = st
             decoderSurface = output
-            post {\n                if (oldSurface != null) { onSurfaceGone(); oldSurface.release() }\n                oldTexture?.setOnFrameAvailableListener(null)\n                oldTexture?.release()\n                onSurfaceReady(output)\n            }
+            post {
+                if (oldSurface != null) { onSurfaceGone(); oldSurface.release() }
+                oldTexture?.setOnFrameAvailableListener(null)
+                oldTexture?.release()
+                onSurfaceReady(output)
+            }
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -162,7 +171,8 @@ internal class StereoH264View(
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(samplerHandle, 0)
-            GLES20.glUniform1f(warpHandle, lensStrength)\n            GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, transform, 0)
+            GLES20.glUniform1f(warpHandle, lensStrength)
+            GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, transform, 0)
             val buffer = vertices ?: return
             buffer.position(0)
             GLES20.glEnableVertexAttribArray(positionHandle)
