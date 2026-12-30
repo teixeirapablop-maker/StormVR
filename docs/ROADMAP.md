@@ -67,7 +67,7 @@
 - [ ] Integrate an individualized measured SOFA/HRTF dataset and validate direction, comfort, and latency on target headphones.
 
 ## Milestone 4 — Connectivity and release
-- [ ] USB transport.
+- [x] Windows host listens on all interfaces and identifies active USB/RNDIS IPv4 addresses for Android USB tethering (same WebSocket protocol; device validation pending).
 - [x] Windows installer definition and CI packaging workflow (Windows Setup artifact generated successfully).
 - [x] Bundle pinned LGPL FFmpeg runtime in the Windows package (encoder and required H.264 filters verified in CI).
 - [ ] Android APK release packaging.
@@ -105,3 +105,10 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Add Android playback volume and mute controls.
 - [x] Use a bounded PCM queue and dedicated playback worker to prevent WebSocket callback stalls.
 - [ ] Measure audio continuity, buffering, and A/V synchronization on the target PC and phone.
+
+
+## USB tethering milestone (alpha)
+- [x] Keep one WebSocket/protocol implementation for Wi-Fi and USB network interfaces.
+- [x] Display active Windows Wi-Fi and USB/RNDIS IPv4 addresses with periodic refresh.
+- [x] Document Android USB tethering setup and manual IP fallback.
+- [ ] Validate USB tethering, pairing, tracking, video, and audio on the target Android phone and Windows PC.
