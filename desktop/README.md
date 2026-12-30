@@ -33,7 +33,7 @@ ffmpeg -hide_banner -bsfs | findstr h264_metadata
 
 The Windows CI packaging workflow downloads a pinned BtbN LGPL shared FFmpeg build, checks that `h264_mf`, `h264_metadata`, and `dump_extra` are present, and places the executable plus its DLLs in the `ffmpeg` subfolder beside StormVR. The installer and portable ZIP are published as workflow artifacts. The FFmpeg binaries remain third-party components; see `ffmpeg/THIRD-PARTY-NOTICE.txt` in the package and the upstream notices. H.264 runtime behavior still requires testing on the actual PC and Android phone; CI validates packaging and encoder availability, not live video playback.
 
-## Current limitations
+## SteamVR mirror capture (experimental)\n\nEnable **Capture SteamVR window (VR View)** before pairing. Keep the SteamVR VR View mirror window open; StormVR searches for a visible window titled `VR View` (then falls back to a visible window containing `SteamVR`) and captures it as a JPEG source instead of the primary desktop. This mode forces the JPEG path because the current H.264 capture pipeline still reads the primary display. The captured window may be black or incomplete on some GPU/compositor configurations; window capture is a compatibility bridge, not direct access to SteamVR compositor textures. Configure the SteamVR mirror itself to show the desired eye layout.\n\n## Current limitations
 
 - Pairing and preview transport are alpha and still require a real phone-to-PC runtime test.
 - JPEG fallback remains available (up to 960 px wide, target 12 FPS).
