@@ -409,11 +409,11 @@ public sealed class MainForm : Form
             Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
             await SendBinary(socket, packet, token);
         };
-        return FfmpegH264Encoder.TryStart(width, height, hardware: true, bitrateKbps, sender)
-            ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, bitrateKbps, sender);
+        return FfmpegH264Encoder.TryStart(width, height, hardware: true, bitrateKbps: bitrateKbps, onAccessUnit: sender)
+            ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, bitrateKbps: bitrateKbps, onAccessUnit: sender);
     }
 
-    private static async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight)
+    private async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight)
     {
         FfmpegH264Encoder? encoder = initialEncoder;
         var active = settings.SnapshotH264(sourceWidth, sourceHeight);
