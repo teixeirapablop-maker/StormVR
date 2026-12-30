@@ -227,6 +227,14 @@ public sealed class MainForm : Form
                             _ = StreamDesktopAudio(socket, token);
                         }
                     }
+                    else if (type == "connection_ping" && paired)
+                    {
+                        await Send(socket, new { version = 1, type = "connection_pong" }, token);
+                    }
+                    else if (type == "connection_pong" && paired)
+                    {
+                        // Reserved for host-initiated heartbeat in a future protocol revision.
+                    }
                     else if (type == "clock_sync_request" && paired)
                     {
                         var hostReceiveMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
