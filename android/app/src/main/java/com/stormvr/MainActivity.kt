@@ -59,6 +59,33 @@ private val Midnight = Color(0xFF080B16)
 private val SurfaceDark = Color(0xFF151D30)
 private val Violet = Color(0xFF8B7CFF)
 
+private fun createOpticalCalibrationBitmap(): Bitmap {
+    val side = 512
+    val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    canvas.drawColor(android.graphics.Color.rgb(8, 10, 18))
+    val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(75, 90, 120)
+        strokeWidth = 1.5f
+        style = Paint.Style.STROKE
+    }
+    val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        strokeWidth = 3f
+        style = Paint.Style.STROKE
+    }
+    for (i in 1 until 10) {
+        val p = side * i / 10f
+        canvas.drawLine(p, 0f, p, side.toFloat(), gridPaint)
+        canvas.drawLine(0f, p, side.toFloat(), p, gridPaint)
+    }
+    canvas.drawCircle(side / 2f, side / 2f, side * 0.28f, markPaint)
+    canvas.drawCircle(side / 2f, side / 2f, side * 0.44f, gridPaint)
+    canvas.drawLine(side / 2f, 0f, side / 2f, side.toFloat(), markPaint)
+    canvas.drawLine(0f, side / 2f, side.toFloat(), side / 2f, markPaint)
+    return bitmap
+}
+
 /** Approximate barrel pre-warp for a phone headset's optical lenses. */
 @Composable
 private fun LensCorrectedEye(
@@ -723,6 +750,7 @@ private fun HomeScreen(
     var rightLensX by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_x", 0f)) }
     var rightLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_y", 0f)) }
     var calibrationPattern by remember { mutableStateOf(false) }
+    val opticalCalibrationBitmap = remember { createOpticalCalibrationBitmap() }
     var selectedOpticalProfile by remember { mutableStateOf("Shinecon padrão") }
     var profileMenuExpanded by remember { mutableStateOf(false) }
     var showSaveProfile by remember { mutableStateOf(false) }
@@ -825,10 +853,10 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val left = if (streamLayout == "side_by_side") streamLeftEye else streamFrame
-                    val right = if (streamLayout == "side_by_side") streamRightEye else streamFrame
-                    if (left != null) LensCorrectedEye(left, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, Modifier.weight(1f).fillMaxHeight())
-                    if (right != null) LensCorrectedEye(right, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, Modifier.weight(1f).fillMaxHeight())
+                    val leftSource = if (calibrationPattern) opticalCalibrationBitmap else if (streamLayout == "side_by_side") streamLeftEye else streamFrame
+                    val rightSource = if (calibrationPattern) opticalCalibrationBitmap else if (streamLayout == "side_by_side") streamRightEye else streamFrame
+                    if (leftSource != null) LensCorrectedEye(leftSource, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, Modifier.weight(1f).fillMaxHeight())
+                    if (rightSource != null) LensCorrectedEye(rightSource, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
