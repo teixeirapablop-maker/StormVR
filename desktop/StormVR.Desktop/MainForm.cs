@@ -1,6 +1,7 @@
 using System.Net;
-using System.Net.WebSockets;
 using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -8,14 +9,15 @@ namespace StormVR.Desktop;
 
 public sealed class MainForm : Form
 {
+    private const int Port = 8765;
+    private const string Route = "/stormvr/";
     private readonly Label _status;
     private readonly Label _address;
     private readonly Label _pairCode;
     private readonly Label _tracking;
-    private readonly HttpListener _listener = new();
+    private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _shutdown = new();
-    private readonly string _code = Random.Shared.Next(100000, 999999).ToString();
-    private bool _paired;
+    private readonly string _code = Random.Shared.Next(100000, 1000000).ToString();
 
     public MainForm()
     {
@@ -27,80 +29,160 @@ public sealed class MainForm : Form
         var title = new Label { Text = "STORMVR", AutoSize = true, Font = new Font("Segoe UI", 25, FontStyle.Bold), ForeColor = Color.White, Location = new Point(28, 24) };
         var subtitle = new Label { Text = "DESKTOP COMPANION • WI-FI HOST", AutoSize = true, Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 70) };
         _status = new Label { Text = "Iniciando servidor local...", AutoSize = true, Font = new Font("Segoe UI", 12), ForeColor = Color.White, Location = new Point(32, 130) };
-        _address = new Label { Text = $"IP local: {GetLocalAddress()}:8765", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 175) };
+        _address = new Label { Text = $"IP local: {GetLocalAddress()}:{Port}", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 175) };
         _pairCode = new Label { Text = $"CÓDIGO DE PAREAMENTO: {_code}", AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = Color.FromArgb(139, 124, 255), Location = new Point(32, 220) };
         _tracking = new Label { Text = "Aguardando dados de movimento...", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(32, 275) };
-        var note = new Label { Text = "Abra o StormVR no celular, informe o IP acima e este código. Autorize o acesso na rede privada do Windows, se solicitado.", AutoSize = false, Width = 660, Height = 65, Location = new Point(32, 330), ForeColor = Color.Gray };
+        var note = new Label { Text = "No celular, informe o IP e o código. Mantenha os dois dispositivos na mesma rede Wi-Fi. Se o Windows pedir, permita acesso em redes privadas.", AutoSize = false, Width = 660, Height = 65, Location = new Point(32, 330), ForeColor = Color.Gray };
         Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, note]);
         Shown += (_, _) => StartHost();
-        FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Close(); };
+        FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); };
     }
 
     private async void StartHost()
     {
         try
         {
-            _listener.Prefixes.Add("http://+:8765/stormvr/");
-            _listener.Start();
-            SetStatus("Servidor ativo • aguardando celular");
+            _listener.Start(16);
+            SetStatus($"Servidor ativo na porta {Port} • aguardando celular");
             while (!_shutdown.IsCancellationRequested)
             {
-                var context = await _listener.GetContextAsync();
-                _ = HandleClient(context, _shutdown.Token);
+                var client = await _listener.AcceptTcpClientAsync(_shutdown.Token);
+                _ = HandleClient(client, _shutdown.Token);
             }
         }
-        catch (HttpListenerException) when (_shutdown.IsCancellationRequested) { }
-        catch (Exception ex) { SetStatus($"Não foi possível iniciar: {ex.Message}"); }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) when (_shutdown.IsCancellationRequested) { }
+        catch (SocketException) when (_shutdown.IsCancellationRequested) { }
+        catch (Exception ex) { SetStatus($"Não foi possível iniciar o servidor: {ex.Message}"); }
     }
 
-    private async Task HandleClient(HttpListenerContext context, CancellationToken token)
+    private async Task HandleClient(TcpClient client, CancellationToken token)
     {
-        if (!context.Request.IsWebSocketRequest)
+        using (client)
         {
-            context.Response.StatusCode = 400; context.Response.Close(); return;
-        }
-        WebSocket socket;
-        try { socket = (await context.AcceptWebSocketAsync(null)).WebSocket; }
-        catch { context.Response.Abort(); return; }
-        using (socket)
-        {
-            await Send(socket, new { version = 1, type = "host_announcement" }, token);
-            var buffer = new byte[8192];
-            while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
+            client.NoDelay = true;
+            try
             {
-                WebSocketReceiveResult result;
-                using var ms = new MemoryStream();
-                do
+                var stream = client.GetStream();
+                var headers = await ReadHttpHeaders(stream, token);
+                if (!TryGetHeader(headers, "GET ", out var requestLine) ||
+                    !requestLine.Contains($" {Route} ", StringComparison.Ordinal))
+                    return;
+
+                if (!TryGetHeader(headers, "Sec-WebSocket-Key:", out var key) ||
+                    !TryGetHeader(headers, "Upgrade:", out var upgrade) ||
+                    !upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) ||
+                    !headers.Contains("Sec-WebSocket-Version: 13", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(
+                    key.Trim() + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                var response = "HTTP/1.1 101 Switching Protocols\r\n" +
+                    "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
+                    $"Sec-WebSocket-Accept: {accept}\r\n\r\n";
+                var responseBytes = Encoding.ASCII.GetBytes(response);
+                await stream.WriteAsync(responseBytes, token);
+
+                using var socket = WebSocket.CreateFromStream(stream, true, null, TimeSpan.FromSeconds(30));
+                await Send(socket, new { version = 1, type = "host_announcement" }, token);
+                SetStatus($"Celular conectado • {client.Client.RemoteEndPoint}");
+
+                var buffer = new byte[8192];
+                var paired = false;
+                while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
                 {
-                    result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), token);
-                    if (result.MessageType == WebSocketMessageType.Close) return;
-                    if (result.MessageType != WebSocketMessageType.Text || ms.Length + result.Count > 16384) return;
-                    ms.Write(buffer, 0, result.Count);
-                } while (!result.EndOfMessage);
-                using var doc = JsonDocument.Parse(ms.ToArray());
-                var root = doc.RootElement;
-                var type = root.TryGetProperty("type", out var t) ? t.GetString() : "";
-                if (type == "pair_request")
-                {
-                    var supplied = root.TryGetProperty("code", out var c) ? c.GetString() : "";
-                    _paired = supplied == _code;
-                    await Send(socket, new { version = 1, type = _paired ? "pair_approved" : "pair_rejected" }, token);
-                    SetStatus(_paired ? "Celular pareado com sucesso" : "Tentativa de pareamento recusada");
-                }
-                else if (type == "tracking_sample" && _paired)
-                {
-                    var mode = root.TryGetProperty("mode", out var m) ? m.GetString() : "unknown";
-                    if (root.TryGetProperty("orientation", out var q))
+                    using var message = new MemoryStream();
+                    WebSocketReceiveResult result;
+                    do
                     {
-                        var x = q.GetProperty("x").GetDouble(); var y = q.GetProperty("y").GetDouble();
-                        var z = q.GetProperty("z").GetDouble(); var w = q.GetProperty("w").GetDouble();
-                        var norm = Math.Sqrt(x*x + y*y + z*z + w*w);
-                        if (double.IsFinite(norm) && norm > 0.98 && norm < 1.02)
-                            SetTracking($"Tracking recebido • {mode} • quaternion ({x:F2}, {y:F2}, {z:F2}, {w:F2})");
+                        result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), token);
+                        if (result.MessageType == WebSocketMessageType.Close) return;
+                        if (result.MessageType != WebSocketMessageType.Text || message.Length + result.Count > 16384)
+                            return;
+                        message.Write(buffer, 0, result.Count);
+                    } while (!result.EndOfMessage);
+
+                    using var doc = JsonDocument.Parse(message.ToArray());
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("version", out var version) is false ||
+                        version.GetInt32() != 1)
+                        continue;
+
+                    var type = root.TryGetProperty("type", out var t) ? t.GetString() : "";
+                    if (type == "pair_request")
+                    {
+                        var supplied = root.TryGetProperty("code", out var c) ? c.GetString() : "";
+                        paired = supplied == _code;
+                        await Send(socket, new { version = 1, type = paired ? "pair_approved" : "pair_rejected" }, token);
+                        SetStatus(paired ? "Celular pareado com sucesso" : "Código incorreto • tentativa recusada");
+                    }
+                    else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
+                    {
+                        var mode = root.TryGetProperty("mode", out var m) ? m.GetString() : "unknown";
+                        SetTracking($"Tracking recebido • {mode} • quaternion ({x:F2}, {y:F2}, {z:F2}, {w:F2})");
                     }
                 }
             }
+            catch (OperationCanceledException) { }
+            catch (WebSocketException) { }
+            catch (IOException) { }
+            catch (JsonException) { SetStatus("Mensagem inválida recebida do celular"); }
+            catch (Exception ex) { SetStatus($"Conexão encerrada: {ex.Message}"); }
+            finally
+            {
+                if (!_shutdown.IsCancellationRequested)
+                    SetStatus("Celular desconectado • aguardando nova conexão");
+            }
         }
+    }
+
+    private static async Task<string> ReadHttpHeaders(NetworkStream stream, CancellationToken token)
+    {
+        const int maxBytes = 16384;
+        var bytes = new List<byte>(1024);
+        var one = new byte[1];
+        while (bytes.Count < maxBytes)
+        {
+            var read = await stream.ReadAsync(one, token);
+            if (read == 0) throw new IOException("Conexão encerrada durante handshake");
+            bytes.Add(one[0]);
+            var n = bytes.Count;
+            if (n >= 4 && bytes[n - 4] == 13 && bytes[n - 3] == 10 && bytes[n - 2] == 13 && bytes[n - 1] == 10)
+                return Encoding.ASCII.GetString(bytes.ToArray());
+        }
+        throw new IOException("Cabeçalhos HTTP excederam o limite permitido");
+    }
+
+    private static bool TryGetHeader(string headers, string prefix, out string value)
+    {
+        foreach (var line in headers.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                value = line[prefix.Length..].Trim();
+                return true;
+            }
+        }
+        value = "";
+        return false;
+    }
+
+    private static bool TryReadQuaternion(JsonElement root, out double x, out double y, out double z, out double w)
+    {
+        x = y = z = w = 0;
+        if (!root.TryGetProperty("orientation", out var q) || q.ValueKind != JsonValueKind.Object ||
+            !ReadNumber(q, "x", out x) || !ReadNumber(q, "y", out y) ||
+            !ReadNumber(q, "z", out z) || !ReadNumber(q, "w", out w))
+            return false;
+        var norm = Math.Sqrt(x*x + y*y + z*z + w*w);
+        return double.IsFinite(norm) && norm is > 0.98 and < 1.02;
+    }
+
+    private static bool ReadNumber(JsonElement obj, string name, out double value)
+    {
+        value = 0;
+        return obj.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.Number &&
+            item.TryGetDouble(out value) && double.IsFinite(value);
     }
 
     private static Task Send(WebSocket socket, object message, CancellationToken token)
@@ -111,22 +193,26 @@ public sealed class MainForm : Form
 
     private void SetStatus(string value)
     {
-        if (IsDisposed) return;
-        if (InvokeRequired) { BeginInvoke(new Action(() => _status.Text = value)); return; }
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) { BeginInvoke(new Action(() => SetStatus(value))); return; }
         _status.Text = value;
     }
+
     private void SetTracking(string value)
     {
-        if (IsDisposed) return;
-        if (InvokeRequired) { BeginInvoke(new Action(() => _tracking.Text = value)); return; }
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) { BeginInvoke(new Action(() => SetTracking(value))); return; }
         _tracking.Text = value;
     }
+
     private static string GetLocalAddress()
     {
-        try {
+        try
+        {
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             socket.Connect("192.0.2.1", 9);
             return ((IPEndPoint)socket.LocalEndPoint!).Address.ToString();
-        } catch { return "indisponível"; }
+        }
+        catch { return "indisponível"; }
     }
 }
