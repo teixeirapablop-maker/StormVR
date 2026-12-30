@@ -180,3 +180,7 @@ Android decodes each H.264 access unit once into an OpenGL external-texture surf
 
 
 Windows can also encode an already-Side-by-Side desktop input as H.264 when the user enables the SBS input option and the Android client advertises H.264. The host includes `layout: side_by_side` in initial and adaptive `stream_info` messages, preserving that layout through JPEG fallback. The stereo-scene demo and direct SteamVR compositor source remain separate JPEG paths.
+
+## Per-eye optical center calibration (alpha)
+
+The Android H.264 OpenGL renderer exposes independent normalized optical-center offsets for the left and right eye. Each eye's radial pre-warp is calculated around its own center, rather than assuming both lens centers sit at the exact midpoint of each viewport. The immersive calibration panel exposes horizontal and vertical offsets for each eye, plus a reset action that restores neutral centers, 64 mm IPD, and the default radial strength. Offsets are bounded to ±0.12 of each eye viewport. This is a user-adjustable alignment aid, not a calibrated lens model: the correct values must be determined visually on the target headset and should be reset if they cause discomfort.
