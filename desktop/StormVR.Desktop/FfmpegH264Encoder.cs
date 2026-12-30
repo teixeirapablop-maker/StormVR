@@ -41,11 +41,13 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         start.ArgumentList.Add("-framerate"); start.ArgumentList.Add("15");
         start.ArgumentList.Add("-i"); start.ArgumentList.Add("pipe:0");
         start.ArgumentList.Add("-an");
-        start.ArgumentList.Add("-c:v"); start.ArgumentList.Add("libx264");
+        start.ArgumentList.Add("-c:v"); start.ArgumentList.Add("h264_mf");
         start.ArgumentList.Add("-preset"); start.ArgumentList.Add("ultrafast");
         start.ArgumentList.Add("-tune"); start.ArgumentList.Add("zerolatency");
         start.ArgumentList.Add("-profile:v"); start.ArgumentList.Add("baseline");
         start.ArgumentList.Add("-pix_fmt"); start.ArgumentList.Add("yuv420p");
+        start.ArgumentList.Add("-b:v"); start.ArgumentList.Add("2500k");
+        start.ArgumentList.Add("-maxrate"); start.ArgumentList.Add("2500k");
         start.ArgumentList.Add("-g"); start.ArgumentList.Add("30");
         start.ArgumentList.Add("-bf"); start.ArgumentList.Add("0");
         start.ArgumentList.Add("-x264-params"); start.ArgumentList.Add("aud=1:repeat-headers=1:scenecut=0");
@@ -58,6 +60,11 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
             var process = Process.Start(start);
             if (process is null) return null;
             _ = process.StandardError.ReadToEndAsync();
+            if (process.WaitForExit(250))
+            {
+                process.Dispose();
+                return null;
+            }
             return new FfmpegH264Encoder(process, onAccessUnit);
         }
         catch
@@ -106,9 +113,10 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         }
         catch (OperationCanceledException) { }
         catch (IOException) { }
+        catch (Exception) { }
     }
 
-    // x264 emits an Access Unit Delimiter (NAL type 9) before each access unit.
+    // The encoder emits an Access Unit Delimiter (NAL type 9) before each access unit.
     // The next AUD marks the end of the previous frame.
     private static bool TryFindAccessUnitBoundary(List<byte> data, out int boundary)
     {
