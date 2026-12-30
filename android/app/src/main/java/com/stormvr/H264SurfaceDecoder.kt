@@ -32,8 +32,8 @@ internal class H264SurfaceDecoder(
         for (nal in nals) {
             if (nal.isEmpty()) continue
             when (nal[0].toInt() and 0x1f) {
-                7 -> cachedSps = nal
-                8 -> cachedPps = nal
+                7 -> cachedSps = annexB(nal)
+                8 -> cachedPps = annexB(nal)
             }
         }
         val hasIdr = nals.any { it.isNotEmpty() && (it[0].toInt() and 0x1f) == 5 }
@@ -127,6 +127,8 @@ internal class H264SurfaceDecoder(
         cachedSps = null
         cachedPps = null
     }
+
+    private fun annexB(nal: ByteArray): ByteArray = byteArrayOf(0, 0, 0, 1) + nal
 
     /** Returns NAL payloads without their Annex-B start codes. */
     private fun splitNals(data: ByteArray): List<ByteArray> {
