@@ -115,3 +115,7 @@ The immersive viewer's **GRADE ÓPTICA** toggle replaces the video with a grid, 
 
 ### Android headset optical profiles
 The Android immersive calibration panel supports named local headset profiles. Each profile stores IPD, legacy radial strength, Brown–Conrady-style radial (K1/K2) and tangential (P1/P2) coefficients, plus independent optical centers for both eyes. The built-in Shinecon profile is a generic starting point, not measured device calibration. Advanced geometric correction currently applies to the H.264/OpenGL path; JPEG retains its earlier radial mesh correction.
+
+
+### JPEG optical calibration parity
+JPEG stereo rendering now uses a 40×40 bitmap mesh per eye with the same radial K1/K2, tangential P1/P2 and independent eye-center parameters as the H.264/OpenGL shader. This aligns calibration controls across codecs. JPEG rendering cost and edge quality still require physical-device testing.
