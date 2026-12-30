@@ -1,7 +1,7 @@
 name: Windows validation and packaging
 on:
   push:
-    paths: ["desktop/**", "installer/**", ".github/workflows/windows-build.yml"]
+    paths: ["desktop/**", "openvr-driver/**", "installer/**", ".github/workflows/windows-build.yml"]
   pull_request:
     paths: ["desktop/**", "installer/**", ".github/workflows/windows-build.yml"]
   workflow_dispatch:
