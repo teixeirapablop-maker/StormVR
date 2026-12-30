@@ -53,3 +53,10 @@ Enable **“Gerar cena de teste 3D estéreo real”** in the desktop host before
 The Windows build now includes a native virtual HMD driver in `openvr-driver/`. It is compiled into the Windows package under `openvr-driver/stormvr`. After installing SteamVR, register the folder with SteamVR's `vrpathreg.exe adddriver <full-path-to-driver-folder>`, then restart SteamVR. To use OpenXR apps, SteamVR must be selected as the active OpenXR runtime.
 
 StormVR Desktop forwards the phone's latest normalized orientation quaternion to the native driver over localhost UDP port 8766. The driver reports a virtual HMD with separate left/right eye viewports. This is an experimental OpenVR driver, not a standalone OpenXR runtime. It does not yet stream the SteamVR compositor's rendered eye textures to the phone; the desktop mirror capture path remains separate. See [the driver notes](../openvr-driver/README.md) before installing.
+
+
+## Direct SteamVR compositor capture (experimental)
+
+The Windows package includes `openvr-driver/bridge/StormVRCompositorBridge.exe` and its pinned `openvr_api.dll`. Enable **Capture directly from SteamVR compositor (D3D11)** to launch this helper. It requests the undistorted left/right mirror textures from `IVRCompositor::GetMirrorTextureD3D11`, copies them to CPU-readable staging textures, packs the eyes side-by-side, and sends raw BGRA frames to the desktop host over loopback TCP port 8767. The host converts them to JPEG and sends SVF1 frames to Android with `layout: side_by_side`.
+
+This mode requires SteamVR and a VR application actively rendering. It is not zero-copy; GPU-to-CPU readback and JPEG encoding add overhead. If the compositor, graphics adapter, or mirror textures are unavailable, use the VR View window capture or desktop capture modes. The native bridge is experimental and has not been validated against every SteamVR runtime or GPU.
