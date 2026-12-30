@@ -4,6 +4,7 @@
 #include <dxgi.h>
 #include "openvr.h"
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -46,7 +47,7 @@ bool PrepareEye(ID3D11Device* device, ID3D11DeviceContext* context,
 
     ID3D11Resource* resource = nullptr;
     view->GetResource(&resource);
-    view->Release();
+    compositor->ReleaseMirrorTextureD3D11(view);
     if (!resource) return false;
 
     auto* texture = static_cast<ID3D11Texture2D*>(resource);
