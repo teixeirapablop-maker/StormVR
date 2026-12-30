@@ -16,15 +16,15 @@ class HandTrackingEngine(
     private val horizontalRangeDegrees: Float = 58f,
     private val verticalRangeDegrees: Float = 42f,
     private val deadZone: Float = 0.018f,
-    private val predictionSeconds: Float = 0.018f,
+    private val predictionSeconds: Float = 0.025f,
     private val minimumConfidence: Float = 0.55f
 ) {
     data class Orientation(val yaw: Float, val pitch: Float)
 
     private class OneEuroFilter(
-        private val minCutoff: Float = 2.4f,
-        private val beta: Float = 0.075f,
-        private val derivativeCutoff: Float = 1.0f
+        private val minCutoff: Float = 3.0f,
+        private val beta: Float = 0.22f,
+        private val derivativeCutoff: Float = 1.4f
     ) {
         private var initialized = false
         private var lastTime = 0L
@@ -88,6 +88,8 @@ class HandTrackingEngine(
         val safeX = x.coerceIn(0f, 1f)
         val safeY = y.coerceIn(0f, 1f)
         if (!hasSample || lastTimestamp == 0L || timestampNanos - lastTimestamp > 250_000_000L) {
+            xFilter.reset()
+            yFilter.reset()
             lastX = safeX
             lastY = safeY
             lastTimestamp = timestampNanos
