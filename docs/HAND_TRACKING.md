@@ -6,7 +6,7 @@ The Android hand controller uses Google's on-device MediaPipe Hand Landmarker (2
 
 Official Android integration: https://developers.google.com/edge/mediapipe/solutions/setup_android
 Official model: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-The model is processed locally; camera frames are not uploaded. The current Android implementation starts with the CPU delegate; GPU delegate selection remains a future optimization after device compatibility testing.
+The model is processed locally; camera frames are not uploaded. The handedness category score is used as a conservative confidence gate; this is a classification score, not a separate detector-confidence measurement. The current Android implementation starts with the CPU delegate; GPU delegate selection remains a future optimization after device compatibility testing.
 
 ## Latency rules
 
