@@ -51,7 +51,7 @@ internal class H264SurfaceDecoder(
             val inputIndex = decoder.dequeueInputBuffer(8_000)
             if (inputIndex < 0) {
                 consecutiveInputDrops++
-                if (consecutiveInputDrops >= 12) resetDecoder()
+                if (consecutiveInputDrops >= 12) resetDecoder(scheduleRetry = true)
                 return
             }
             consecutiveInputDrops = 0
@@ -108,7 +108,6 @@ internal class H264SurfaceDecoder(
             lastPresentationTimeUs = 0L
         } catch (error: Throwable) {
             runCatching { decoder.release() }
-            scheduleDecoderRetry()
             throw error
         }
     }
