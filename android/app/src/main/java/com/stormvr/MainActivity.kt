@@ -135,7 +135,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send(JSONObject().put("version", 1).put("type", "pair_request")
-                    .put("code", code).toString())
+                    .put("code", code)
+                    .put("videoCodecs", org.json.JSONArray().put("h264").put("jpeg"))
+                    .toString())
                 runOnUiThread { connection = "Conectado • aguardando aprovação" }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
