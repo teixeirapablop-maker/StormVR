@@ -22,8 +22,9 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
 
     public static FfmpegH264Encoder? TryStart(int width, int height, bool hardware, Func<byte[], Task> onAccessUnit)
     {
-        var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
-        var executable = File.Exists(local) ? local : "ffmpeg.exe";
+        var bundled = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+        var root = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
+        var executable = File.Exists(bundled) ? bundled : File.Exists(root) ? root : "ffmpeg.exe";
         var start = new ProcessStartInfo
         {
             FileName = executable,
