@@ -8,8 +8,11 @@ using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using NAudio.CoreAudioApi;
 
 namespace StormVR.Desktop;
+
+internal sealed record AudioDeviceChoice(string Name, string Id);
 
 public sealed class MainForm : Form
 {
@@ -20,6 +23,8 @@ public sealed class MainForm : Form
     private readonly Label _address;
     private readonly Label _pairCode;
     private readonly Label _tracking;
+    private readonly ComboBox _audioDevice;
+    private string _audioDeviceId = "";
     private volatile bool _sideBySideInput;
     private volatile bool _stereoSceneEnabled;
     private volatile bool _steamVrMirrorEnabled;
@@ -35,7 +40,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "StormVR Desktop";
-        Width = 800; Height = 640; MinimumSize = new Size(680, 580);
+        Width = 800; Height = 720; MinimumSize = new Size(680, 660);
         BackColor = Color.FromArgb(8, 11, 22); ForeColor = Color.White;
         StartPosition = FormStartPosition.CenterScreen;
 
@@ -53,8 +58,21 @@ public sealed class MainForm : Form
         steamVrMirror.CheckedChanged += (_, _) => _steamVrMirrorEnabled = steamVrMirror.Checked;
         var steamVrCompositor = new CheckBox { Text = "Capturar diretamente as texturas dos dois olhos pelo compositor SteamVR (D3D11)", AutoSize = true, Location = new Point(32, 420), ForeColor = Color.FromArgb(255, 190, 110), BackColor = BackColor };
         steamVrCompositor.CheckedChanged += (_, _) => _steamVrCompositorEnabled = steamVrCompositor.Checked;
-        var note = new Label { Text = "A captura do compositor usa uma ponte OpenVR/D3D11 separada e envia os olhos esquerdo e direito em SBS. Requer SteamVR ativo e um aplicativo VR renderizando. A captura VR View continua disponível como alternativa.", AutoSize = false, Width = 710, Height = 90, Location = new Point(32, 455), ForeColor = Color.Gray };
-        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, steamVrMirror, steamVrCompositor, note]);
+        var audioLabel = new Label { Text = "CAPTURAR ÁUDIO DE:", AutoSize = true, Location = new Point(32, 455), ForeColor = Color.LightGray, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+        _audioDevice = new ComboBox { Location = new Point(32, 480), Width = 710, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(21, 29, 48), ForeColor = Color.White };
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                .Select(device => new AudioDeviceChoice(device.FriendlyName, device.ID)).ToList();
+            _audioDevice.DataSource = devices;
+            _audioDevice.DisplayMember = nameof(AudioDeviceChoice.Name);
+            if (devices.Count > 0) _audioDevice.SelectedIndex = 0;
+            _audioDevice.SelectedIndexChanged += (_, _) => _audioDeviceId = (_audioDevice.SelectedItem as AudioDeviceChoice)?.Id ?? "";
+        }
+        catch (Exception ex) { SetStatus($"Não foi possível listar saídas de áudio: {ex.Message}"); }
+        var note = new Label { Text = "A captura do compositor usa uma ponte OpenVR/D3D11 separada e envia os olhos esquerdo e direito em SBS. Requer SteamVR ativo e um aplicativo VR renderizando. A captura VR View continua disponível como alternativa.", AutoSize = false, Width = 710, Height = 90, Location = new Point(32, 520), ForeColor = Color.Gray };
+        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, steamVrMirror, steamVrCompositor, audioLabel, _audioDevice, note]);
         Shown += (_, _) => StartHost();
         FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); _poseBridge.Dispose(); };
     }
@@ -488,7 +506,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            using var capture = new DesktopAudioCapture(packet => SendBinary(socket, packet, token));
+            using var capture = new DesktopAudioCapture(packet => SendBinary(socket, packet, token), _audioDeviceId);
             SetTracking("Áudio do PC ativo • WASAPI loopback • PCM 16-bit");
             while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
                 await Task.Delay(100, token);
