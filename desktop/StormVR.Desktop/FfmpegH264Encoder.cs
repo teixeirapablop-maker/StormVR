@@ -48,7 +48,7 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         start.ArgumentList.Add("-maxrate"); start.ArgumentList.Add("2500k");
         start.ArgumentList.Add("-g"); start.ArgumentList.Add("30");
         start.ArgumentList.Add("-bf"); start.ArgumentList.Add("0");
-        start.ArgumentList.Add("-bsf:v"); start.ArgumentList.Add("h264_metadata=aud=insert");
+        start.ArgumentList.Add("-bsf:v"); start.ArgumentList.Add("dump_extra=freq=keyframe,h264_metadata=aud=insert");
         start.ArgumentList.Add("-flush_packets"); start.ArgumentList.Add("1");
         start.ArgumentList.Add("-f"); start.ArgumentList.Add("h264");
         start.ArgumentList.Add("pipe:1");
