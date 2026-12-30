@@ -42,15 +42,13 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         start.ArgumentList.Add("-i"); start.ArgumentList.Add("pipe:0");
         start.ArgumentList.Add("-an");
         start.ArgumentList.Add("-c:v"); start.ArgumentList.Add("h264_mf");
-        start.ArgumentList.Add("-preset"); start.ArgumentList.Add("ultrafast");
-        start.ArgumentList.Add("-tune"); start.ArgumentList.Add("zerolatency");
         start.ArgumentList.Add("-profile:v"); start.ArgumentList.Add("baseline");
         start.ArgumentList.Add("-pix_fmt"); start.ArgumentList.Add("yuv420p");
         start.ArgumentList.Add("-b:v"); start.ArgumentList.Add("2500k");
         start.ArgumentList.Add("-maxrate"); start.ArgumentList.Add("2500k");
         start.ArgumentList.Add("-g"); start.ArgumentList.Add("30");
         start.ArgumentList.Add("-bf"); start.ArgumentList.Add("0");
-        start.ArgumentList.Add("-x264-params"); start.ArgumentList.Add("aud=1:repeat-headers=1:scenecut=0");
+        start.ArgumentList.Add("-bsf:v"); start.ArgumentList.Add("h264_metadata=aud=insert");
         start.ArgumentList.Add("-flush_packets"); start.ArgumentList.Add("1");
         start.ArgumentList.Add("-f"); start.ArgumentList.Add("h264");
         start.ArgumentList.Add("pipe:1");
