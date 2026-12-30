@@ -227,3 +227,11 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - A atualização dos buffers ocorre no mesmo thread usado pelo desenho Compose, evitando escrita concorrente enquanto a UI renderiza o quadro anterior.
 - O token do quadro invalida o desenho mesmo quando os objetos Bitmap são reutilizados; a malha óptica continua em cache e não é recalculada por quadro.
 - Isso reduz alocações e pressão de coleta de lixo no fluxo SBS JPEG. O bitmap completo decodificado ainda é mantido para o preview 2D; medições reais de memória, FPS, temperatura e estabilidade no Shinecon permanecem pendentes.
+
+
+## Controle de backlog JPEG (implementado em código)
+- O callback WebSocket não decodifica mais JPEG diretamente: ele substitui uma referência atômica com o pacote mais recente e retorna ao recebimento.
+- Um único worker dedicado consome essa referência; não existe fila ilimitada de quadros JPEG.
+- Se um quadro novo chegar durante a decodificação, o resultado antigo é descartado antes de ser publicado na interface e sua memória é liberada.
+- A atualização visual continua limitada a um callback pendente no thread principal e preserva a sincronização de timestamp existente.
+- O caminho H.264 permanece no decoder MediaCodec e não é afetado por esta política. Latência real, FPS e estabilidade térmica precisam de medição em aparelho físico.
