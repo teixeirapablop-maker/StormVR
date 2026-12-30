@@ -375,10 +375,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         }
                         "host_announcement" -> connection = "Host encontrado • enviando pareamento"
                         "stream_info" -> {
+                            val previousWidth = streamWidth
+                            val previousHeight = streamHeight
                             streamCodec = message.optString("codec", "jpeg").uppercase()
                             streamWidth = message.optInt("width", 640).coerceIn(160, 1920)
                             streamHeight = message.optInt("height", 360).coerceIn(90, 1080)
                             streamLayout = if (streamCodec == "JPEG" && message.optString("layout", "mono") == "side_by_side") "side_by_side" else "mono"
+                            if (streamCodec == "H264" && (previousWidth != streamWidth || previousHeight != streamHeight) && h264Surface != null) {
+                                onVideoSurfaceCreated(h264Surface!!)
+                            }
                             connection = "Conectado • vídeo $streamCodec"
                         }
                     }
