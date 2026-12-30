@@ -173,7 +173,7 @@ public sealed class MainForm : Form
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
                             var stereoLayout = (_sideBySideInput || _stereoSceneEnabled) ? "side_by_side" : "mono";
-                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono" && !_steamVrMirrorEnabled && !_steamVrCompositorEnabled)
+                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && !_steamVrMirrorEnabled && !_steamVrCompositorEnabled && !_stereoSceneEnabled)
                             {
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
                                 var width = Math.Min(640, bounds.Width) & ~1;
@@ -184,8 +184,8 @@ public sealed class MainForm : Form
                                 var encoder = CreateH264Encoder(socket, token, width, height, initialProfile.BitrateKbps);
                                 if (encoder is not null)
                                 {
-                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", width, height, bitrateKbps = initialProfile.BitrateKbps, targetFps = 12 }, token);
-                                    _ = StreamDesktopH264(socket, token, encoder, jpegSettings, width, height, initialProfile);
+                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", layout = stereoLayout, width, height, bitrateKbps = initialProfile.BitrateKbps, targetFps = 12 }, token);
+                                    _ = StreamDesktopH264(socket, token, encoder, jpegSettings, width, height, initialProfile, stereoLayout);
                                 }
                                 else
                                 {
@@ -325,7 +325,7 @@ public sealed class MainForm : Form
             SetStatus($"Compositor indisponível • voltando para a tela do PC: {ex.Message}");
             if (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
             {
-                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = "mono", source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
+                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout, source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
                 await StreamDesktop(socket, token, settings, false);
             }
         }
@@ -411,7 +411,7 @@ public sealed class MainForm : Form
             ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, bitrateKbps: bitrateKbps, onAccessUnit: sender);
     }
 
-    private async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight, (int Width, int Height, int BitrateKbps, int FrameIntervalMs, StreamQuality Quality) initialProfile)
+    private async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder initialEncoder, AdaptiveStreamSettings settings, int sourceWidth, int sourceHeight, (int Width, int Height, int BitrateKbps, int FrameIntervalMs, StreamQuality Quality) initialProfile, string layout)
     {
         FfmpegH264Encoder? encoder = initialEncoder;
         var active = initialProfile;
@@ -435,7 +435,7 @@ public sealed class MainForm : Form
                     active = requested;
                     await Send(socket, new
                     {
-                        version = 1, type = "stream_info", framing = "SVF1", codec = "h264",
+                        version = 1, type = "stream_info", framing = "SVF1", codec = "h264", layout,
                         width = active.Width, height = active.Height, bitrateKbps = active.BitrateKbps,
                         targetFps = 1000 / active.FrameIntervalMs
                     }, token);
