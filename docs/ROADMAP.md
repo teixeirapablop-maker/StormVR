@@ -60,7 +60,9 @@
 - [x] Add Windows playback endpoint selection for WASAPI loopback capture.
 - [x] Add Android playback volume and mute controls.
 - [x] Move PCM writes to a bounded Android audio worker queue to avoid blocking video callbacks.
-- [ ] Add resampling, jitter/clock-drift correction, and measured audio/video synchronization.
+- [x] Add four-timestamp PC ↔ Android clock-offset estimation with periodic refresh and smoothed offset correction.
+- [x] Add bounded Android PCM playback-speed correction (±0.3%) to absorb small queue/clock drift without growing latency.
+- [ ] Add high-quality asynchronous resampling and measure A/V synchronization on the target PC and phone.
 - [ ] Add spatial/HRTF audio rendering and validate on target hardware.
 
 ## Milestone 4 — Connectivity and release
@@ -92,7 +94,9 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Transport PCM16 audio in timestamped SVA1 binary packets alongside video.
 - [x] Play incoming PCM through Android AudioTrack.
 - [x] Serialize audio and video WebSocket sends through a shared gate.
-- [ ] Measure audio continuity, buffering, and A/V synchronization on the target PC and phone.
+- [x] Add NTP-style clock synchronization probes and timestamp offset mapping on Android.
+- [x] Add adaptive AudioTrack time-stretch correction based on bounded queue depth.
+- [ ] Measure audio continuity, buffering, clock drift, and A/V synchronization on the target PC and phone.
 
 
 ## Audio controls and playback resilience
