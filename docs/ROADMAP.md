@@ -235,3 +235,11 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - Se um quadro novo chegar durante a decodificação, o resultado antigo é descartado antes de ser publicado na interface e sua memória é liberada.
 - A atualização visual continua limitada a um callback pendente no thread principal e preserva a sincronização de timestamp existente.
 - O caminho H.264 permanece no decoder MediaCodec e não é afetado por esta política. Latência real, FPS e estabilidade térmica precisam de medição em aparelho físico.
+
+
+## Proteção contra quadros JPEG inválidos ou excessivos (implementada em código)
+- Antes de alocar pixels, o cliente inspeciona as dimensões JPEG em modo bounds-only e rejeita imagens com dimensões inválidas, lado acima de 4096 px ou mais de 12 megapixels.
+- Pacotes comprimidos acima de 16 MiB são descartados antes da decodificação.
+- Falhas de alocação por falta de memória e erros de decodificação são tratados como descarte do quadro, sem derrubar o worker de vídeo.
+- A proteção reduz risco de picos de memória causados por quadros malformados ou inesperadamente grandes; os limites precisam ser reavaliados se o projeto passar a suportar resoluções maiores.
+- CI confirma compilação, mas estabilidade e consumo real de memória ainda exigem teste prolongado no telefone alvo.
