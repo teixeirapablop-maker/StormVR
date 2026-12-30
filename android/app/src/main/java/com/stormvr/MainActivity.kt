@@ -18,7 +18,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -102,7 +101,9 @@ private fun LensCorrectedEye(
     val tangent2 = p2.coerceIn(-0.08f, 0.08f)
     val cx = (0.5f + centerX.coerceIn(-0.12f, 0.12f)) * 2f
     val cy = (0.5f + centerY.coerceIn(-0.12f, 0.12f)) * 2f
-    androidx.compose.foundation.layout.Box(modifier.drawWithCache {
+    val latestBitmap = rememberUpdatedState(bitmap)
+    val cachedModifier = remember(amount, radial1, radial2, tangent1, tangent2, cx, cy, modifier) {
+        modifier.drawWithCache {
         val mesh = 40
         val vertices = FloatArray((mesh + 1) * (mesh + 1) * 2)
         var index = 0
@@ -131,11 +132,13 @@ private fun LensCorrectedEye(
             drawContext.canvas.nativeCanvas.apply {
                 save()
                 clipRect(0f, 0f, size.width, size.height)
-                drawBitmapMesh(bitmap, mesh, mesh, vertices, 0, null, 0, paint)
+                drawBitmapMesh(latestBitmap.value, mesh, mesh, vertices, 0, null, 0, paint)
                 restore()
             }
         }
-    })
+        }
+    }
+    androidx.compose.foundation.layout.Box(cachedModifier)
 }
 
 class MainActivity : ComponentActivity(), SensorEventListener {
