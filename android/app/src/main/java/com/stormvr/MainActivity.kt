@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var yaw by mutableFloatStateOf(0f)
     private var pitch by mutableFloatStateOf(0f)
     private var connection by mutableStateOf("PC não conectado")
-    private var isImmersive by mutableStateOf(false)
+    private var immersiveActive by mutableStateOf(false)
     private var lastSensorTimestamp = 0L
     private var hasRotationVector = false
     private var previousRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, isImmersive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersiveActive,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
@@ -87,13 +87,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun setImmersiveMode(enabled: Boolean) {
-        if (enabled && !isImmersive) {
+        if (enabled && !immersiveActive) {
             previousRequestedOrientation = requestedOrientation
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        } else if (!enabled && isImmersive) {
+        } else if (!enabled && immersiveActive) {
             requestedOrientation = previousRequestedOrientation
         }
-        isImmersive = enabled
+        immersiveActive = enabled
         window.decorView.systemUiVisibility = if (enabled) {
             (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
