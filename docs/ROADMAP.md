@@ -206,3 +206,9 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - A malha JPEG aumenta o custo de desenho por quadro; desempenho e qualidade de borda precisam ser medidos em aparelhos reais. Não é uma calibração física automática.
 
 - A grade óptica JPEG usa padrão local com grade, círculos e cruz central, processado pela mesma malha de cada olho.
+
+
+## Otimização da correção óptica JPEG (implementada em código)
+- A malha de distorção JPEG de 40×40 agora é calculada com `drawWithCache` e reutilizada entre quadros.
+- O cálculo iterativo inverso (cinco iterações por vértice) só é refeito quando o tamanho da área de desenho ou os parâmetros ópticos mudam; o desenho de cada quadro reutiliza os vértices e o objeto Paint.
+- Isso reduz trabalho repetido e alocações na thread de desenho, mas não representa uma medição de FPS nem garante desempenho específico em aparelhos de baixo custo. Validar no Shinecon físico continua pendente.
