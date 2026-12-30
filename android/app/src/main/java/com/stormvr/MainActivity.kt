@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var paired = false
     private var streamFrame by mutableStateOf<Bitmap?>(null)
     private var receivedFrames by mutableIntStateOf(0)
+    private var streamCodec by mutableStateOf("JPEG")
+    private var streamFps by mutableFloatStateOf(0f)
+    private var lastFrameAtMs = 0L
     private var hasGyro by mutableStateOf(false)
     private var mode by mutableStateOf("gyro")
     private var yaw by mutableFloatStateOf(0f)
@@ -77,7 +80,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersiveActive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, streamCodec, streamFps, immersiveActive,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onConnect = ::connectToHost,
@@ -133,16 +136,32 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         "pair_approved" -> { paired = true; connection = "StormVR Desktop conectado" }
                         "pair_rejected" -> { paired = false; connection = "Código incorreto ou pareamento recusado" }
                         "host_announcement" -> connection = "Host encontrado • enviando pareamento"
+                        "stream_info" -> {
+                            streamCodec = JSONObject(text).optString("codec", "desconhecido").uppercase()
+                            connection = "Conectado • vídeo $streamCodec"
+                        }
                     }
                 }
             }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                if (bytes.size > 1500000) return
-                val data = bytes.toByteArray()
-                val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return
+                if (bytes.size > 1500016) return
+                val packet = bytes.toByteArray()
+                // SVF1 header is 16 bytes. Raw JPEG remains accepted for older desktop builds.
+                val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
+                val codec = if (framed) packet[4].toInt() and 0xff else 1
+                if (codec != 1) return // H.264 decoder is the next media milestone.
+                val offset = if (framed) 16 else 0
+                val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset) ?: return
+                val now = android.os.SystemClock.elapsedRealtime()
                 runOnUiThread {
                     streamFrame = bitmap
                     receivedFrames += 1
+                    if (lastFrameAtMs > 0L) {
+                        val delta = now - lastFrameAtMs
+                        if (delta > 0L) streamFps = 1000f / delta.toFloat()
+                    }
+                    lastFrameAtMs = now
+                    streamCodec = "JPEG"
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -254,7 +273,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 @Composable
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
-    streamFrame: Bitmap?, receivedFrames: Int, immersive: Boolean,
+    streamFrame: Bitmap?, receivedFrames: Int, streamCodec: String, streamFps: Float, immersive: Boolean,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
@@ -364,7 +383,7 @@ private fun HomeScreen(
                             contentScale = ContentScale.Fit
                         )
                     }
-                    Text("$receivedFrames quadros recebidos nesta conexão", color = Color.Gray, fontSize = 10.sp)
+                    Text("$receivedFrames quadros • ${streamFps.roundToInt()} FPS • $streamCodec", color = Color.Gray, fontSize = 10.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = viewMode == "normal", onClick = { viewMode = "normal" }, label = { Text("Normal") })
                         FilterChip(selected = viewMode == "vr", onClick = { viewMode = "vr" }, label = { Text("VR • 2 olhos") })
