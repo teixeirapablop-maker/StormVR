@@ -63,7 +63,8 @@
 - [x] Add four-timestamp PC ↔ Android clock-offset estimation with periodic refresh and smoothed offset correction.
 - [x] Add bounded Android PCM playback-speed correction (±0.3%) to absorb small queue/clock drift without growing latency.
 - [ ] Add high-quality asynchronous resampling and measure A/V synchronization on the target PC and phone.
-- [ ] Add spatial/HRTF audio rendering and validate on target hardware.
+- [x] Add head-tracked binaural spatial-audio prototype with interaural delay, level difference, and far-ear filtering.
+- [ ] Integrate an individualized measured SOFA/HRTF dataset and validate direction, comfort, and latency on target headphones.
 
 ## Milestone 4 — Connectivity and release
 - [ ] USB transport.
