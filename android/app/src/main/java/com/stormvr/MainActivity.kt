@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersive,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
-                    onImmersiveChange = ::setImmersive,
+                    onImmersiveChange = ::setImmersiveMode,
                     onModeChange = { mode = it; refreshSensor() },
                     onDrag = { dx, dy ->
                         if (mode == "fake") {
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    private fun setImmersive(enabled: Boolean) {
+    private fun setImmersiveMode(enabled: Boolean) {
         immersive = enabled
         window.decorView.systemUiVisibility = if (enabled) {
             (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -276,7 +276,7 @@ private fun HomeScreen(
                         FilterChip(selected = cinemaMode, onClick = { cinemaMode = !cinemaMode }, label = { Text("Cinema") })
                     }
                     if (viewMode == "vr") {
-                        Text("Distância entre lentes (IPD): \${ipd.roundToInt()} mm", color = Color.LightGray, fontSize = 11.sp)
+                        Text("Distância entre lentes (IPD): ${ipd.roundToInt()} mm", color = Color.LightGray, fontSize = 11.sp)
                         Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
                     }
                     if (cinemaMode) {
