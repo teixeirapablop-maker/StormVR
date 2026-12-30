@@ -79,6 +79,7 @@ public:
     void DebugRequest(const char*, char* response, uint32_t size) override {
         if (size) response[0] = '\0';
     }
+    vr::DriverPose_t GetPose() override { return CurrentPose(); }
 
 private:
     vr::DriverPose_t CurrentPose() {
