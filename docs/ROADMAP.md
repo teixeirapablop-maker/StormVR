@@ -16,7 +16,8 @@
 - [x] Gyroscope input and timestamped quaternion messages (alpha implementation).
 - [x] Basic host-side quaternion validation.
 - [ ] Validate pairing and live tracking on a physical Android phone and Windows PC.
-- [ ] Add stable sensor fusion, calibration, reconnect handling, and monotonic timestamps.
+- [x] Prefer Android Rotation Vector orientation sensor when available; gyroscope integration remains fallback.
+- [ ] Add sensor calibration, reconnect handling, and monotonic timestamps.
 - [ ] Add stronger session authentication and encrypted transport before public release.
 
 ## Milestone 2 — Desktop streaming
@@ -28,9 +29,11 @@
 - [ ] Add Android MediaCodec decoder, adaptive bitrate, and reconnect handling.
 
 ## Milestone 3 — VR experience
-- [ ] Stereoscopic rendering.
-- [ ] Lens alignment and IPD settings.
-- [ ] Cinema mode and selectable environments.
+- [x] Basic side-by-side duplicate preview (alpha; not true stereoscopic depth).
+- [x] IPD adjustment control (visual alignment only; requires optical calibration).
+- [x] Immersive fullscreen VR viewer (Android system bars hidden; CI validation pending).
+- [ ] Cinema mode with selectable 360° environments.
+- [ ] True stereoscopic rendering with separate eye views and lens distortion correction.
 - [ ] Spatial audio foundation.
 
 ## Milestone 4 — Connectivity and release
@@ -38,5 +41,7 @@
 - [ ] Windows installer.
 - [ ] Android APK release packaging.
 - [ ] Testing on the actual phone and Shinecon headset.
+
+The current Android head-tracking path uses Rotation Vector when available and falls back to gyroscope integration; device-specific calibration and drift validation remain outstanding.
 
 Only mark runtime features complete after implementation and validation on target hardware. A successful CI build proves compilation, not device-to-device behavior.
