@@ -293,50 +293,76 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun connectToHost(ip: String, code: String) {
         disconnectHost()
-        if (ip.isBlank() || code.length != 6) { connection = "Informe o IP e o código de 6 dígitos"; return }
-        connection = "Conectando a $ip..."
-        val request = Request.Builder().url("ws://$ip:8765/stormvr/").build()
+        if (ip.isBlank() || code.length != 6) {
+            connection = "Informe o IP e o código de 6 dígitos"
+            return
+        }
+        reconnectIp = ip.trim()
+        reconnectCode = code
+        reconnectEnabled = true
+        reconnectAttempt = 0
+        openHostSocket()
+    }
+
+    private fun openHostSocket() {
+        if (!reconnectEnabled || reconnectIp.isBlank() || reconnectCode.length != 6) return
+        reconnectScheduled = false
+        connection = if (reconnectAttempt == 0) "Conectando a $reconnectIp..." else "Reconectando ao PC (tentativa $reconnectAttempt)..."
+        val request = Request.Builder().url("ws://$reconnectIp:8765/stormvr/").build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (!reconnectEnabled) { webSocket.close(1000, "Cancelled"); return }
                 webSocket.send(JSONObject().put("version", 1).put("type", "pair_request")
-                    .put("code", code)
+                    .put("code", reconnectCode)
                     .put("videoCodecs", org.json.JSONArray().put("h264").put("jpeg"))
                     .toString())
-                runOnUiThread { connection = "Conectado • aguardando aprovação" }
+                runOnUiThread { if (socket === webSocket) connection = "Conectado • validando pareamento" }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val type = runCatching { JSONObject(text).optString("type") }.getOrDefault("")
+                val message = runCatching { JSONObject(text) }.getOrNull() ?: return
+                val type = message.optString("type")
                 runOnUiThread {
+                    if (socket !== webSocket) return@runOnUiThread
                     when (type) {
                         "pair_approved" -> {
                             paired = true
+                            reconnectAttempt = 0
+                            lastPongAtMs = android.os.SystemClock.elapsedRealtime()
                             connection = "StormVR Desktop conectado"
                             startClockSynchronization(webSocket)
+                            heartbeatHandler.removeCallbacks(heartbeatRunnable)
+                            heartbeatHandler.postDelayed(heartbeatRunnable, 2500L)
                         }
                         "clock_sync_response" -> {
-                            val result = runCatching { clockSynchronizer.acceptResponse(JSONObject(text)) }.getOrNull()
+                            val result = runCatching { clockSynchronizer.acceptResponse(message) }.getOrNull()
                             if (result != null) {
-                                val (offset, rtt) = result
-                                connection = "StormVR Desktop conectado • relógios sincronizados (" + rtt + " ms)"
+                                val (_, rtt) = result
+                                connection = "StormVR Desktop conectado • relógios sincronizados ($rtt ms)"
                             }
                         }
-                        "pair_rejected" -> { paired = false; connection = "Código incorreto ou pareamento recusado" }
+                        "connection_pong" -> lastPongAtMs = android.os.SystemClock.elapsedRealtime()
+                        "connection_ping" -> webSocket.send(JSONObject().put("version", 1).put("type", "connection_pong").toString())
+                        "pair_rejected" -> {
+                            paired = false
+                            reconnectEnabled = false
+                            reconnectHandler.removeCallbacks(reconnectRunnable)
+                            heartbeatHandler.removeCallbacks(heartbeatRunnable)
+                            connection = "Código incorreto ou pareamento recusado"
+                        }
                         "host_announcement" -> connection = "Host encontrado • enviando pareamento"
                         "stream_info" -> {
-                            val info = JSONObject(text)
-                            streamCodec = info.optString("codec", "jpeg").uppercase()
-                            streamWidth = info.optInt("width", 640).coerceIn(160, 1920)
-                            streamHeight = info.optInt("height", 360).coerceIn(90, 1080)
-                            streamLayout = if (streamCodec == "JPEG" && info.optString("layout", "mono") == "side_by_side") "side_by_side" else "mono"
+                            streamCodec = message.optString("codec", "jpeg").uppercase()
+                            streamWidth = message.optInt("width", 640).coerceIn(160, 1920)
+                            streamHeight = message.optInt("height", 360).coerceIn(90, 1080)
+                            streamLayout = if (streamCodec == "JPEG" && message.optString("layout", "mono") == "side_by_side") "side_by_side" else "mono"
                             connection = "Conectado • vídeo $streamCodec"
                         }
                     }
                 }
             }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                if (bytes.size > 1500016) return
+                if (socket !== webSocket || bytes.size > 1500016) return
                 val packet = bytes.toByteArray()
-                // SVF1 header is 16 bytes. Raw JPEG remains accepted for older desktop builds.
                 if (packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 65.toByte() && packet[3] == 49.toByte()) {
                     pcmAudioPlayer.accept(packet)
                     return
@@ -349,9 +375,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     val accessUnit = packet.copyOfRange(offset, packet.size)
                     handleH264AccessUnit(accessUnit, senderTimestampMs)
                     val now = android.os.SystemClock.elapsedRealtime()
-                    val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
-                        1000f / (now - lastFrameAtMs).toFloat() else streamFps
+                    val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs) 1000f / (now - lastFrameAtMs).toFloat() else streamFps
                     runOnUiThread {
+                        if (socket !== webSocket) return@runOnUiThread
                         receivedFrames += 1
                         if (measuredFps > 0f) streamFps = measuredFps
                         lastFrameAtMs = now
@@ -367,17 +393,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val leftEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, 0, 0, eyeWidth, bitmap.height) else null
                 val rightEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, eyeWidth, 0, bitmap.width - eyeWidth, bitmap.height) else null
                 val now = android.os.SystemClock.elapsedRealtime()
-                val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs)
-                    1000f / (now - lastFrameAtMs).toFloat() else streamFps
+                val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs) 1000f / (now - lastFrameAtMs).toFloat() else streamFps
                 runOnUiThread {
+                    if (socket !== webSocket) return@runOnUiThread
                     pendingJpegFrame = Pair(bitmap, Pair(leftEye, rightEye))
                     if (pendingJpegRunnable == null) {
-                        val delayMs = ((MediaTimeline.toElapsedRealtimeNanos(senderTimestampMs) - android.os.SystemClock.elapsedRealtimeNanos()) / 1_000_000L).coerceIn(0L, 200L)
+                        val delayMs = ((MediaTimeline.toElapsedRealtimeNanos(senderTimestampMs) - android.os.SystemClock.elapsedRealtimeNanos()) / 1000000L).coerceIn(0L, 200L)
                         val update = Runnable {
                             val frame = pendingJpegFrame
                             pendingJpegFrame = null
                             pendingJpegRunnable = null
-                            if (frame != null) {
+                            if (frame != null && socket === webSocket) {
                                 streamFrame = frame.first
                                 streamLeftEye = frame.second.first
                                 streamRightEye = frame.second.second
@@ -394,12 +420,44 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 sendStreamFeedback(webSocket, measuredFps)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                runOnUiThread { paired = false; connection = "Falha: ${t.message ?: "verifique IP e firewall"}" }
+                runOnUiThread { handleSocketLost(webSocket, "Conexão perdida • ${t.message ?: "tentando novamente"}") }
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                runOnUiThread { paired = false; connection = "Desconectado" }
+                runOnUiThread { handleSocketLost(webSocket, "Conexão encerrada • tentando novamente") }
             }
         })
+    }
+
+    private fun handleSocketLost(webSocket: WebSocket, message: String) {
+        if (socket !== webSocket) return
+        socket = null
+        paired = false
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        clockSyncHandler.removeCallbacks(clockSyncRunnable)
+        clockSyncSocket = null
+        clockSynchronizer.clear()
+        pcmAudioPlayer.stop()
+        pendingJpegRunnable?.let { videoHandler.removeCallbacks(it) }
+        pendingJpegRunnable = null
+        pendingJpegFrame = null
+        onVideoSurfaceDestroyed()
+        pendingH264.clear()
+        streamFrame = null
+        streamLeftEye = null
+        streamRightEye = null
+        streamLayout = "mono"
+        receivedFrames = 0
+        if (!reconnectEnabled) {
+            connection = "PC não conectado"
+            return
+        }
+        if (reconnectScheduled) return
+        val exponent = reconnectAttempt.coerceAtMost(5)
+        val delay = (1000L shl exponent).coerceAtMost(30000L) + kotlin.random.Random.nextLong(0L, 501L)
+        reconnectAttempt += 1
+        reconnectScheduled = true
+        connection = "$message • nova tentativa em ${delay / 1000L} s"
+        reconnectHandler.postDelayed(reconnectRunnable, delay)
     }
 
     private fun startClockSynchronization(webSocket: WebSocket) {
@@ -459,6 +517,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun disconnectHost() {
+        reconnectEnabled = false
+        reconnectScheduled = false
+        reconnectAttempt = 0
+        reconnectIp = ""
+        reconnectCode = ""
+        reconnectHandler.removeCallbacks(reconnectRunnable)
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
         clockSyncHandler.removeCallbacks(clockSyncRunnable)
         clockSyncSocket = null
         clockSynchronizer.clear()
