@@ -61,22 +61,33 @@ private val Violet = Color(0xFF8B7CFF)
 
 /** Approximate barrel pre-warp for a phone headset's optical lenses. */
 @Composable
-private fun LensCorrectedEye(bitmap: Bitmap, strength: Float, modifier: Modifier = Modifier) {
+private fun LensCorrectedEye(
+    bitmap: Bitmap, strength: Float, k1: Float, k2: Float, p1: Float, p2: Float,
+    centerX: Float, centerY: Float, modifier: Modifier = Modifier
+) {
     Canvas(modifier) {
-        val mesh = 32
+        val mesh = 40
         val vertices = FloatArray((mesh + 1) * (mesh + 1) * 2)
         var index = 0
         val amount = strength.coerceIn(0f, 0.35f)
+        val radial1 = k1.coerceIn(-0.35f, 0.35f)
+        val radial2 = k2.coerceIn(-0.20f, 0.20f)
+        val tangent1 = p1.coerceIn(-0.08f, 0.08f)
+        val tangent2 = p2.coerceIn(-0.08f, 0.08f)
+        val cx = (0.5f + centerX.coerceIn(-0.12f, 0.12f)) * 2f
+        val cy = (0.5f + centerY.coerceIn(-0.12f, 0.12f)) * 2f
         for (row in 0..mesh) {
             val ny = row.toFloat() / mesh
             for (column in 0..mesh) {
                 val nx = column.toFloat() / mesh
-                val dx = (nx - 0.5f) * 2f
-                val dy = (ny - 0.5f) * 2f
-                val radiusSquared = dx * dx + dy * dy
-                val scale = 1f + amount * radiusSquared
-                vertices[index++] = size.width * (0.5f + dx * 0.5f * scale)
-                vertices[index++] = size.height * (0.5f + dy * 0.5f * scale)
+                val dx = nx * 2f - cx
+                val dy = ny * 2f - cy
+                val r2 = dx * dx + dy * dy
+                val radial = 1f + (amount + radial1) * r2 + radial2 * r2 * r2
+                val tx = 2f * tangent1 * dx * dy + tangent2 * (r2 + 2f * dx * dx)
+                val ty = tangent1 * (r2 + 2f * dy * dy) + 2f * tangent2 * dx * dy
+                vertices[index++] = size.width * (0.5f + (dx * radial + tx) * 0.5f)
+                vertices[index++] = size.height * (0.5f + (dy * radial + ty) * 0.5f)
             }
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -808,8 +819,8 @@ private fun HomeScreen(
                 ) {
                     val left = if (streamLayout == "side_by_side") streamLeftEye else streamFrame
                     val right = if (streamLayout == "side_by_side") streamRightEye else streamFrame
-                    if (left != null) LensCorrectedEye(left, lensStrength, Modifier.weight(1f).fillMaxHeight())
-                    if (right != null) LensCorrectedEye(right, lensStrength, Modifier.weight(1f).fillMaxHeight())
+                    if (left != null) LensCorrectedEye(left, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, Modifier.weight(1f).fillMaxHeight())
+                    if (right != null) LensCorrectedEye(right, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -934,8 +945,8 @@ private fun HomeScreen(
                             Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = ((ipd - 48f) / 24f * 8f).dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            LensCorrectedEye(if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame, lensStrength, Modifier.weight(1f).height(190.dp))
-                            LensCorrectedEye(if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame, lensStrength, Modifier.weight(1f).height(190.dp))
+                            LensCorrectedEye(if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, Modifier.weight(1f).height(190.dp))
+                            LensCorrectedEye(if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, Modifier.weight(1f).height(190.dp))
                         }
                     } else {
                         Image(
