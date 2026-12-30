@@ -1,0 +1,38 @@
+# StormVR Hand Tracking — performance design
+
+## Tracking pipeline
+
+The Android hand controller uses Google's on-device MediaPipe Hand Landmarker (21 hand landmarks) as the detector. The camera/inference path must use a latest-frame-only queue: if inference is busy, discard the incoming frame instead of building a backlog. Old frames are worse than dropped frames for interactive control.
+
+Official Android integration: https://developers.google.com/edge/mediapipe/solutions/setup_android
+Official model: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+The model is processed locally; camera frames are not uploaded.
+
+## Latency rules
+
+- Camera analysis must run off the UI thread.
+- Use LIVE_STREAM + detectAsync and CameraX STRATEGY_KEEP_ONLY_LATEST.
+- Never queue multiple frames waiting for inference.
+- Reuse the landmarker and image buffers; do not recreate the model per frame.
+- Start with one tracked hand and a reduced analysis stream (around 480p); raise resolution only if confidence requires it.
+- Prefer GPU delegate when initialization succeeds; fall back to CPU without blocking startup.
+- Release camera and landmarker on pause/stop.
+- Track inference time and camera-to-result age; expose these in a diagnostic panel.
+- Do not extrapolate stale detections. A missing/low-confidence hand pauses hand control rather than snapping the view.
+
+## Motion response
+
+`HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (18 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral.
+
+## Physical camera placement
+
+The camera must have an unobstructed view of the hand. The headset may cover the phone's rear camera depending on the Shinecon tray/opening and phone orientation. Add a camera-view diagnostic before enabling hand control in the headset. If the rear camera cannot see the hand, provide front-camera selection only if the user's physical setup allows it; otherwise retain touch control.
+
+## Acceptance targets
+
+- No frame backlog; always process the newest available frame.
+- Aim for camera-to-orientation update below 80 ms on supported hardware; measure on the actual phone rather than promising a fixed latency.
+- Stable stationary hand without visible jitter.
+- Fast lateral movement should respond immediately, without a long trailing effect.
+- On hand loss, freeze the last orientation briefly and show tracking-lost status; do not drift.
+- Camera and inference stop when the app is backgrounded.
