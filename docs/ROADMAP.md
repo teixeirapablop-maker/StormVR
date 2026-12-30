@@ -152,6 +152,8 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 
 
 ## Adaptive H.264 reconfiguration milestone (alpha)
+- [x] Add hysteresis-based quality-tier control (two degraded samples to step down; five healthy samples to step up).
+- [x] Include receive FPS, RTT, jitter, and observed delivered throughput in quality-tier decisions.
 - [x] Measure rolling SVF1 video receive throughput on Android and report it to Windows.
 - [x] Add Low / Medium / High H.264 profiles (resolution, bitrate, and capture interval).
 - [x] Restart FFmpeg with the selected profile during an active session and announce updated dimensions/bitrate.
