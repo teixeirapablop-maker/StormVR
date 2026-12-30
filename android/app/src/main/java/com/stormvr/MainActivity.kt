@@ -499,6 +499,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun sendStreamFeedback(webSocket: WebSocket, measuredFps: Float) {
         val now = android.os.SystemClock.elapsedRealtime()
+        if (lastFeedbackAtMs == 0L) {
+            lastFeedbackAtMs = now
+            videoBytesSinceFeedback = 0L
+            return
+        }
         if (now - lastFeedbackAtMs < 2000L) return
         val elapsedMs = (now - lastFeedbackAtMs).coerceAtLeast(1L)
         lastFeedbackAtMs = now
