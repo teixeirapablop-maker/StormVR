@@ -81,3 +81,17 @@ After pairing, the host sends a `stream_info` JSON message, followed by binary S
 The Android pairing request advertises `videoCodecs`. Windows prefers H.264 only when the client advertises it and a compatible FFmpeg executable with the Windows Media Foundation `h264_mf` encoder is available; otherwise it advertises JPEG. H.264 stream metadata includes `width`, `height`, and `targetFps`. JPEG metadata includes `maxWidth` and `targetFps`.
 
 The current H.264 target is 640 pixels wide and 15 FPS at approximately 2.5 Mbps; JPEG fallback targets up to 960 pixels and 12 FPS. These are alpha targets, not measured guarantees. Android requests the platform low-latency decoder mode where supported and waits briefly for an input slot; if the decoder remains busy, it drops the incoming frame instead of building a stale-frame backlog. Presentation timestamps use the Android monotonic clock. This is a latency-oriented implementation, not a measured end-to-end latency guarantee. Runtime validation on the actual Windows PC and Android phone is still required. Adaptive bitrate, latency telemetry, reconnect recovery, and true stereo desktop rendering remain future work.
+
+## Adaptive stream feedback (alpha)
+
+After receiving video, Android may send a periodic `stream_feedback` text message (approximately every two seconds):
+
+```json
+{ "version": 1, "type": "stream_feedback", "clientFps": 12.5, "maxWidth": 960, "timestampMs": 123456 }
+```
+
+- `clientFps`: measured frame arrival rate at the Android client, not a network bandwidth or end-to-end latency measurement.
+- `maxWidth`: requested JPEG width ceiling (320–1280).
+- Windows maps the reported receive rate to conservative JPEG profiles: below 8 FPS uses up to 480 px / quality 42 / 6.25 FPS; below 11 FPS uses up to 720 px / quality 52 / about 9 FPS; otherwise it uses the requested width / quality 62 / about 12 FPS.
+- This first adaptive loop applies to JPEG fallback only. H.264 currently keeps its negotiated encoder settings; feedback is accepted for telemetry but does not reconfigure the running encoder.
+- Profiles are alpha heuristics and require real Wi-Fi and device testing before tuning.
