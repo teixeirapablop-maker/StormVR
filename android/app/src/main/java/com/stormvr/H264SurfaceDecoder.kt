@@ -37,14 +37,14 @@ internal class H264SurfaceDecoder(
             }
         }
         val hasIdr = nals.any { it.isNotEmpty() && (it[0].toInt() and 0x1f) == 5 }
-        if (codec == null) {
-            if (!hasIdr || cachedSps == null || cachedPps == null) return
-            startDecoder()
-        }
-        if (waitingForKeyframe && !hasIdr) return
-
-        val decoder = codec ?: return
         try {
+            if (codec == null) {
+                if (!hasIdr || cachedSps == null || cachedPps == null) return
+                startDecoder()
+            }
+            if (waitingForKeyframe && !hasIdr) return
+
+            val decoder = codec ?: return
             val inputIndex = decoder.dequeueInputBuffer(8_000)
             if (inputIndex < 0) {
                 consecutiveInputDrops++
