@@ -428,7 +428,7 @@ public sealed class MainForm : Form
                     if (encoder is null)
                     {
                         SetStatus("H.264 não conseguiu aplicar o novo perfil • usando JPEG como segurança");
-                        await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = "mono", source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
+                        await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout, source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
                         await StreamDesktop(socket, token, settings, false);
                         return;
                     }
