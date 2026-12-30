@@ -51,6 +51,7 @@ internal class StereoH264View(
     }
     fun setLensStrength(value: Float) { renderer.lensStrength = value.coerceIn(0f, 0.35f) }
     fun setIpd(value: Float) { renderer.ipd = value.coerceIn(48f, 72f) }
+    fun setCalibrationPattern(enabled: Boolean) { renderer.calibrationPattern = enabled }
     fun setLensCenters(leftX: Float, leftY: Float, rightX: Float, rightY: Float) {
         renderer.leftCenterX = leftX.coerceIn(-0.12f, 0.12f)
         renderer.leftCenterY = leftY.coerceIn(-0.12f, 0.12f)
@@ -81,6 +82,7 @@ internal class StereoH264View(
         @Volatile var leftCenterY = 0f
         @Volatile var rightCenterX = 0f
         @Volatile var rightCenterY = 0f
+        @Volatile var calibrationPattern = false
         private var program = 0
         private var textureId = 0
         private var surfaceTexture: SurfaceTexture? = null
@@ -91,6 +93,7 @@ internal class StereoH264View(
         private var eyeScaleHandle = 0
         private var warpHandle = 0
         private var lensCenterHandle = 0
+        private var calibrationPatternHandle = 0
         private var textureMatrixHandle = 0
         private var vertices: FloatBuffer? = null
         private var viewWidth = 1
@@ -115,12 +118,21 @@ internal class StereoH264View(
                 uniform float uEyeScale;
                 uniform float uWarp;
                 uniform vec2 uLensCenter;
+                uniform float uCalibrationPattern;
                 void main() {
                     vec2 p = (vUv - uLensCenter) * 2.0;
                     float r2 = dot(p, p);
                     vec2 warped = uLensCenter + p * (0.5 + uWarp * r2 * 0.5);
                     if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0) {
                         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                    } else if (uCalibrationPattern > 0.5) {
+                        float gx = 1.0 - smoothstep(0.46, 0.49, abs(fract(warped.x * 10.0) - 0.5));
+                        float gy = 1.0 - smoothstep(0.46, 0.49, abs(fract(warped.y * 10.0) - 0.5));
+                        float ring = 1.0 - smoothstep(0.012, 0.025, abs(length((warped - vec2(0.5)) * 2.0) - 0.55));
+                        float crossX = 1.0 - smoothstep(0.006, 0.014, abs(warped.x - 0.5));
+                        float crossY = 1.0 - smoothstep(0.006, 0.014, abs(warped.y - 0.5));
+                        float grid = max(max(gx, gy) * 0.22, max(ring * 0.85, max(crossX, crossY)));
+                        gl_FragColor = vec4(vec3(0.035 + grid * 0.9), 1.0);
                     } else {
                         vec2 sampleUv = vec2(uEyeOffset + warped.x * uEyeScale, warped.y);
                         gl_FragColor = texture2D(uVideo, sampleUv);
@@ -142,6 +154,7 @@ internal class StereoH264View(
             eyeScaleHandle = GLES20.glGetUniformLocation(program, "uEyeScale")
             warpHandle = GLES20.glGetUniformLocation(program, "uWarp")
             lensCenterHandle = GLES20.glGetUniformLocation(program, "uLensCenter")
+            calibrationPatternHandle = GLES20.glGetUniformLocation(program, "uCalibrationPattern")
             textureMatrixHandle = GLES20.glGetUniformLocation(program, "uTextureMatrix")
 
             val data = floatArrayOf(
@@ -195,6 +208,7 @@ internal class StereoH264View(
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(samplerHandle, 0)
             GLES20.glUniform1f(warpHandle, lensStrength)
+            GLES20.glUniform1f(calibrationPatternHandle, if (calibrationPattern) 1f else 0f)
             GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, transform, 0)
             val buffer = vertices ?: return
             buffer.position(0)
