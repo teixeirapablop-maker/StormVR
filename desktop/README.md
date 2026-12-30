@@ -76,3 +76,8 @@ The desktop companion lists active Windows playback endpoints in the **CAPTURAR 
 StormVR Desktop listens on all IPv4 interfaces on TCP port 8765. The connection panel automatically refreshes and lists the PC's Wi-Fi and USB/RNDIS IPv4 addresses. To connect by cable, connect the Android phone to Windows, enable **USB tethering / Compartilhamento USB** in Android network settings, then type the Windows address shown on the **USB/RNDIS** line into the StormVR Android app and use the regular pairing code. The protocol, video, tracking, and audio paths are unchanged.
 
 This is USB tethering over RNDIS, not a direct USB serial link. Android requires the user to enable tethering; StormVR cannot switch it on silently. If Windows labels the interface differently, check **OUTRAS REDES**. Wi-Fi remains available as fallback. Test with the actual phone and PC before treating USB connectivity as validated.
+
+
+## Automatic discovery
+
+The desktop host listens for the exact UDP discovery marker `STORMVR_DISCOVER_V1` on port `8764` and responds only to the sender with the matching local IPv4 address and WebSocket port `8765`. Allow StormVR Desktop on **Private networks** in Windows Firewall so the Android app can discover it. Discovery does not expose the six-digit pairing code; the user still enters the code shown in the desktop app. If broadcast is blocked by a router, guest network, firewall, VPN, or USB tethering driver, enter the IP shown in the desktop app manually.
