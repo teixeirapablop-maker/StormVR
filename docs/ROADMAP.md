@@ -47,7 +47,9 @@
 - [x] Add Android JPEG side-by-side (SBS) frame parsing and separate left/right eye crops when `stream_info.layout` declares `side_by_side`.
 - [x] Add Windows SBS passthrough mode for an already side-by-side source displayed on the desktop (JPEG path; no synthetic depth).
 - [ ] Integrate a real Windows stereo render source that produces distinct left and right views for ordinary 3D applications.
-- [ ] Add H.264 SBS eye cropping and lens distortion correction.
+- [ ] Add H.264 SBS eye cropping.
+- [x] Add adjustable Android barrel pre-distortion mesh per eye for phone-headset optics (JPEG/bitmap path).
+- [ ] Calibrate optical distortion coefficients against the actual Shinecon lens geometry and validate visually on-device.
 - [ ] Spatial audio foundation.
 
 ## Milestone 4 — Connectivity and release
