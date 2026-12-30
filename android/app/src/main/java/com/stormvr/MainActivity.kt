@@ -55,17 +55,19 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var yaw by mutableFloatStateOf(0f)
     private var pitch by mutableFloatStateOf(0f)
     private var connection by mutableStateOf("PC não conectado")
-    private var immersive by mutableStateOf(false)
+    private var isImmersive by mutableStateOf(false)
     private var lastSensorTimestamp = 0L
+    private var hasRotationVector = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        hasGyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+        hasRotationVector = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null
+        hasGyro = hasRotationVector || sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersive,
+                HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames, isImmersive,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
@@ -82,7 +84,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun setImmersiveMode(enabled: Boolean) {
-        immersive = enabled
+        isImmersive = enabled
         window.decorView.systemUiVisibility = if (enabled) {
             (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -146,7 +148,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun refreshSensor() {
         sensors.unregisterListener(this)
         if (mode == "gyro" && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
+            val preferred = if (hasRotationVector) Sensor.TYPE_ROTATION_VECTOR else Sensor.TYPE_GYROSCOPE
+            sensors.getDefaultSensor(preferred)?.let {
                 sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
             }
         }
@@ -157,7 +160,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     override fun onDestroy() { disconnectHost(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (mode != "gyro" || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
+        if (mode != "gyro") return
+        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+            val rotation = FloatArray(9)
+            val orientation = FloatArray(3)
+            SensorManager.getRotationMatrixFromVector(rotation, event.values)
+            SensorManager.getOrientation(rotation, orientation)
+            yaw = Math.toDegrees(orientation[0].toDouble()).toFloat().coerceIn(-180f, 180f)
+            pitch = Math.toDegrees(orientation[1].toDouble()).toFloat().coerceIn(-85f, 85f)
+            sendTracking()
+            return
+        }
+        if (event.sensor.type != Sensor.TYPE_GYROSCOPE) return
         if (lastSensorTimestamp != 0L) {
             val dt = ((event.timestamp - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0f, 0.05f)
             yaw = (yaw + Math.toDegrees((event.values[1] * dt).toDouble()).toFloat()).coerceIn(-180f, 180f)
@@ -302,7 +316,7 @@ private fun HomeScreen(
             Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Rastreamento de cabeça", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(if (hasGyro) "Giroscópio físico detectado" else "Giroscópio físico não encontrado", color = Color.LightGray)
+                    Text(when { hasRotationVector -> "Sensor de orientação avançado detectado"; hasGyro -> "Giroscópio físico detectado (com deriva)"; else -> "Sensor de movimento não encontrado" }, color = Color.LightGray)
                 }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("YAW ${yaw.roundToInt()}°    PITCH ${pitch.roundToInt()}°", color = Violet, fontWeight = FontWeight.Bold)
