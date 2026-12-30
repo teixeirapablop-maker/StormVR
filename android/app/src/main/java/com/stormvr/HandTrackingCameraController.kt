@@ -13,6 +13,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
@@ -98,27 +99,43 @@ class HandTrackingCameraController(
                         }
                     } finally { connection.disconnect() }
                 }
-                val base = BaseOptions.builder().setModelAssetPath(model.absolutePath).build()
-                val options = HandLandmarker.HandLandmarkerOptions.builder()
-                    .setBaseOptions(base)
-                    .setRunningMode(RunningMode.LIVE_STREAM)
-                    .setNumHands(1)
-                    .setMinHandDetectionConfidence(0.55f)
-                    .setMinHandPresenceConfidence(0.50f)
-                    .setMinTrackingConfidence(0.50f)
-                    .setResultListener { result, _ -> handleResult(result, result.timestampMs()) }
-                    .setErrorListener { error ->
-                        releasePendingFrame()
-                        status("Falha no reconhecimento: ${error.message ?: "erro"}")
+                val gpuLandmarker = runCatching { createLandmarker(model, Delegate.GPU) }
+                landmarker = gpuLandmarker.getOrElse { gpuError ->
+                    status("GPU indisponível • usando CPU")
+                    createLandmarker(model, Delegate.CPU).also {
+                        if (gpuError.message != null) {
+                            android.util.Log.i(TAG, "MediaPipe GPU indisponível; fallback para CPU: ${gpuError.message}")
+                        }
                     }
-                    .build()
-                landmarker = HandLandmarker.createFromOptions(appContext, options)
-                status("Modelo pronto • iniciando câmera")
+                }
+                status(if (gpuLandmarker.isSuccess) "Modelo pronto • aceleração GPU ativa" else "Modelo pronto • CPU compatível ativa")
                 ready()
             } catch (error: Exception) {
                 status("Não foi possível preparar o modelo: ${error.message ?: "erro"}")
             }
         }
+    }
+
+    /** GPU delegate must be initialized and receive detectAsync calls on modelExecutor. */
+    private fun createLandmarker(model: File, delegate: Delegate): HandLandmarker {
+        val base = BaseOptions.builder()
+            .setModelAssetPath(model.absolutePath)
+            .setDelegate(delegate)
+            .build()
+        val options = HandLandmarker.HandLandmarkerOptions.builder()
+            .setBaseOptions(base)
+            .setRunningMode(RunningMode.LIVE_STREAM)
+            .setNumHands(1)
+            .setMinHandDetectionConfidence(0.55f)
+            .setMinHandPresenceConfidence(0.50f)
+            .setMinTrackingConfidence(0.50f)
+            .setResultListener { result, _ -> handleResult(result, result.timestampMs()) }
+            .setErrorListener { error ->
+                releasePendingFrame()
+                status("Falha no reconhecimento: ${error.message ?: "erro"}")
+            }
+            .build()
+        return HandLandmarker.createFromOptions(appContext, options)
     }
 
     private fun analyze(proxy: ImageProxy) {
@@ -135,7 +152,18 @@ class HandTrackingCameraController(
             val image = BitmapImageBuilder(rotated).build()
             val bitmaps = if (rotated === source) listOf(source) else listOf(source, rotated)
             pendingFrame.getAndSet(PendingFrame(image, bitmaps))?.let(::releaseFrame)
-            landmarker?.detectAsync(image, timestampMs)
+            modelExecutor.execute {
+                if (closed) {
+                    releasePendingFrame()
+                } else {
+                    try {
+                        landmarker?.detectAsync(image, timestampMs) ?: releasePendingFrame()
+                    } catch (error: Exception) {
+                        releasePendingFrame()
+                        status("Falha ao processar a mão: ${error.message ?: "erro"}")
+                    }
+                }
+            }
         } catch (error: Exception) {
             if (rotated != null && rotated !== source && !rotated.isRecycled) rotated.recycle()
             if (source != null && !source.isRecycled) source.recycle()
@@ -227,6 +255,7 @@ class HandTrackingCameraController(
     }
 
     companion object {
+        private const val TAG = "StormVRHandTracking"
         private const val MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
     }
 }
