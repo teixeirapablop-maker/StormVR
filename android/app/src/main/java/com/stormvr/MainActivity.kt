@@ -718,6 +718,7 @@ private fun HomeScreen(
                         }
                     },
                     update = { view ->
+                        view.setVideoSize(streamWidth, streamHeight)
                         view.setLayout(streamLayout == "side_by_side")
                         view.setLensStrength(lensStrength)
                         view.setIpd(ipd)
