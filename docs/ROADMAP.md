@@ -44,7 +44,9 @@
 - [x] Remap orientation and gyro axes for the current display rotation.
 - [ ] Add horizon stabilization and validate axis direction / recenter behavior on the Shinecon phone.
 - [ ] Support user-provided equirectangular 360° panorama assets.
-- [ ] True stereoscopic rendering with separate eye views and lens distortion correction.
+- [x] Add Android JPEG side-by-side (SBS) frame parsing and separate left/right eye crops when `stream_info.layout` declares `side_by_side`.
+- [ ] Add a real Windows stereo frame source that renders/captures distinct left and right views; current desktop capture remains mono.
+- [ ] Add H.264 SBS eye cropping and lens distortion correction.
 - [ ] Spatial audio foundation.
 
 ## Milestone 4 — Connectivity and release
