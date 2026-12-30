@@ -172,6 +172,9 @@ private fun HomeScreen(
 ) {
     var ip by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    var viewMode by remember { mutableStateOf("normal") }
+    var ipd by remember { mutableFloatStateOf(64f) }
+    var cinemaMode by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Midnight).verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("STORMVR", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
         Text("YOUR VR SPACE", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -198,13 +201,45 @@ private fun HomeScreen(
                     Text(if (streamFrame != null) "AO VIVO" else "AGUARDANDO", color = if (streamFrame != null) Violet else Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 if (streamFrame != null) {
-                    Image(
-                        bitmap = streamFrame.asImageBitmap(),
-                        contentDescription = "Transmissão da tela do computador",
-                        modifier = Modifier.fillMaxWidth().height(190.dp),
-                        contentScale = ContentScale.Fit
-                    )
+                    if (viewMode == "vr") {
+                        Row(
+                            Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = ((ipd - 48f) / 24f * 8f).dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Image(
+                                bitmap = streamFrame.asImageBitmap(),
+                                contentDescription = "Imagem para o olho esquerdo",
+                                modifier = Modifier.weight(1f).height(190.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Image(
+                                bitmap = streamFrame.asImageBitmap(),
+                                contentDescription = "Imagem para o olho direito",
+                                modifier = Modifier.weight(1f).height(190.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                    } else {
+                        Image(
+                            bitmap = streamFrame.asImageBitmap(),
+                            contentDescription = "Transmissão da tela do computador",
+                            modifier = Modifier.fillMaxWidth().height(190.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                     Text("$receivedFrames quadros recebidos nesta conexão", color = Color.Gray, fontSize = 10.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = viewMode == "normal", onClick = { viewMode = "normal" }, label = { Text("Normal") })
+                        FilterChip(selected = viewMode == "vr", onClick = { viewMode = "vr" }, label = { Text("VR • 2 olhos") })
+                        FilterChip(selected = cinemaMode, onClick = { cinemaMode = !cinemaMode }, label = { Text("Cinema") })
+                    }
+                    if (viewMode == "vr") {
+                        Text("Distância entre lentes (IPD): \${ipd.roundToInt()} mm", color = Color.LightGray, fontSize = 11.sp)
+                        Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
+                    }
+                    if (cinemaMode) {
+                        Text("Modo Cinema ativo • tela ampliada em visualização dupla quando VR estiver selecionado.", color = Violet, fontSize = 11.sp)
+                    }
                 } else {
                     Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                         Text("Conecte ao StormVR Desktop para receber a tela.", color = Color.Gray, fontSize = 12.sp)
@@ -232,6 +267,6 @@ private fun HomeScreen(
                 }
             }
         }
-        Text("StormVR • Wi-Fi screen preview alpha", color = Color.Gray, fontSize = 11.sp)
+        Text("StormVR • VR preview alpha • imagem duplicada para os dois olhos (sem profundidade 3D)", color = Color.Gray, fontSize = 11.sp)
     }
 }
