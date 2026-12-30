@@ -213,7 +213,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
     private val pendingH264 = ArrayDeque<Pair<ByteArray, Long>>()
     private val videoHandler = Handler(Looper.getMainLooper())
-    private var pendingJpegFrame: Pair<Bitmap, Pair<Bitmap?, Bitmap?>>? = null
+    private data class PendingJpegFrame(val bitmap: Bitmap, val layout: String, val measuredFps: Float)
+    private var pendingJpegFrame: PendingJpegFrame? = null
+    private var reusableLeftEye: Bitmap? = null
+    private var reusableRightEye: Bitmap? = null
+    private var reusableLeftCanvas: android.graphics.Canvas? = null
+    private var reusableRightCanvas: android.graphics.Canvas? = null
+    private val eyeCropPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private var pendingJpegRunnable: Runnable? = null
     private var hasGyro by mutableStateOf(false)
     private var mode by mutableStateOf("gyro")
@@ -475,14 +481,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 if (codec != 1) return
                 val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset, jpegDecodeOptions) ?: return
                 val layout = streamLayout
-                val eyeWidth = bitmap.width / 2
-                val leftEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, 0, 0, eyeWidth, bitmap.height) else null
-                val rightEye = if (layout == "side_by_side" && eyeWidth > 0) Bitmap.createBitmap(bitmap, eyeWidth, 0, bitmap.width - eyeWidth, bitmap.height) else null
                 val now = android.os.SystemClock.elapsedRealtime()
                 val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs) 1000f / (now - lastFrameAtMs).toFloat() else streamFps
                 runOnUiThread {
                     if (socket !== webSocket) return@runOnUiThread
-                    pendingJpegFrame = Pair(bitmap, Pair(leftEye, rightEye))
+                    pendingJpegFrame = PendingJpegFrame(bitmap, layout, measuredFps)
                     if (pendingJpegRunnable == null) {
                         val delayMs = ((MediaTimeline.toElapsedRealtimeNanos(senderTimestampMs) - android.os.SystemClock.elapsedRealtimeNanos()) / 1000000L).coerceIn(0L, 200L)
                         val update = Runnable {
@@ -490,11 +493,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             pendingJpegFrame = null
                             pendingJpegRunnable = null
                             if (frame != null && socket === webSocket) {
-                                streamFrame = frame.first
-                                streamLeftEye = frame.second.first
-                                streamRightEye = frame.second.second
+                                val eyes = updateJpegEyeBuffers(frame.bitmap, frame.layout)
+                                streamFrame = frame.bitmap
+                                streamLeftEye = eyes.first
+                                streamRightEye = eyes.second
                                 receivedFrames += 1
-                                if (measuredFps > 0f) streamFps = measuredFps
+                                if (frame.measuredFps > 0f) streamFps = frame.measuredFps
                                 lastFrameAtMs = android.os.SystemClock.elapsedRealtime()
                                 streamCodec = "JPEG"
                             }
@@ -512,6 +516,28 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 runOnUiThread { handleSocketLost(webSocket, "Conexão encerrada • tentando novamente") }
             }
         })
+    }
+
+    /** Reuses RGB_565 eye buffers; called on the UI thread to avoid drawing races. */
+    private fun updateJpegEyeBuffers(source: Bitmap, layout: String): Pair<Bitmap?, Bitmap?> {
+        if (layout != "side_by_side" || source.width < 2) return Pair(null, null)
+        val leftWidth = source.width / 2
+        val rightWidth = source.width - leftWidth
+        if (reusableLeftEye?.let { it.width == leftWidth && it.height == source.height && !it.isRecycled } != true) {
+            reusableLeftEye = Bitmap.createBitmap(leftWidth, source.height, Bitmap.Config.RGB_565)
+            reusableLeftCanvas = android.graphics.Canvas(reusableLeftEye!!)
+        }
+        if (reusableRightEye?.let { it.width == rightWidth && it.height == source.height && !it.isRecycled } != true) {
+            reusableRightEye = Bitmap.createBitmap(rightWidth, source.height, Bitmap.Config.RGB_565)
+            reusableRightCanvas = android.graphics.Canvas(reusableRightEye!!)
+        }
+        val left = reusableLeftEye ?: return Pair(null, null)
+        val right = reusableRightEye ?: return Pair(null, null)
+        reusableLeftCanvas?.drawBitmap(source, android.graphics.Rect(0, 0, leftWidth, source.height),
+            android.graphics.Rect(0, 0, leftWidth, source.height), eyeCropPaint)
+        reusableRightCanvas?.drawBitmap(source, android.graphics.Rect(leftWidth, 0, source.width, source.height),
+            android.graphics.Rect(0, 0, rightWidth, source.height), eyeCropPaint)
+        return Pair(left, right)
     }
 
     private fun handleSocketLost(webSocket: WebSocket, message: String) {
