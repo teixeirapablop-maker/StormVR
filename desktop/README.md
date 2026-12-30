@@ -81,3 +81,8 @@ This is USB tethering over RNDIS, not a direct USB serial link. Android requires
 ## Automatic discovery
 
 The desktop host listens for the exact UDP discovery marker `STORMVR_DISCOVER_V1` on port `8764` and responds only to the sender with the matching local IPv4 address and WebSocket port `8765`. Allow StormVR Desktop on **Private networks** in Windows Firewall so the Android app can discover it. Discovery does not expose the six-digit pairing code; the user still enters the code shown in the desktop app. If broadcast is blocked by a router, guest network, firewall, VPN, or USB tethering driver, enter the IP shown in the desktop app manually.
+
+
+## Connection quality and adaptive streaming (alpha)
+
+After pairing, the Android client echoes the monotonic timestamp in each heartbeat pong and calculates smoothed round-trip time (RTT) and jitter locally. It periodically reports those measurements with received FPS. The Windows host uses the combined signals to choose conservative JPEG quality/resolution/frame-rate profiles; the H.264 path keeps its negotiated resolution and encoder bitrate but adapts capture cadence. The desktop status line reports the latest client FPS, RTT, jitter, and selected quality tier. RTT is a round-trip control-message measurement, not one-way video latency or measured glass-to-glass delay. Thresholds are initial heuristics and must be tuned using the target phone, Wi-Fi router, and USB tethering link.
