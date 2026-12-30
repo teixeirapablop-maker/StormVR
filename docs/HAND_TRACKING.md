@@ -31,7 +31,7 @@ The hand controller exposes three One Euro filter profiles: Smooth (2.0 Hz minim
 
 ## Visual and motion calibration
 
-The live rear-camera preview uses `FIT_CENTER` so the complete rotated analysis frame remains visible instead of cropping the edges. This makes the preview a more reliable framing reference for the normalized landmarks used by the controller. The user can tune horizontal range (20–100 degrees) and vertical range (15–75 degrees), invert either axis independently, and restore defaults. These values are persisted in Android preferences and applied by resetting the adaptive filters when a calibration changes. Calibration is deliberately separate from the MediaPipe inference path and adds no per-frame work.
+The live rear-camera preview uses `FIT_CENTER` so it does not intentionally crop the preview edges. The analysis callback reports the dimensions of the rotated bitmap; the preview frame is sized to that aspect ratio, and a green marker overlays the normalized palm-center coordinates returned by MediaPipe. The marker is a visual alignment diagnostic, not proof of pixel-perfect equivalence between CameraX Preview and ImageAnalysis crop regions; confirm alignment on the physical phone and its display rotation. The user can see a live hand-detected indicator, a palm-center marker, and a warning to check rear-camera obstruction and lighting. The user can tune horizontal range (20–100 degrees) and vertical range (15–75 degrees), invert either axis independently, and restore defaults. These values are persisted in Android preferences and applied by resetting the adaptive filters when a calibration changes. Calibration is deliberately separate from the MediaPipe inference path and adds no per-frame work.
 
 ## Physical camera placement
 
