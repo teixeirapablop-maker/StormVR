@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -235,17 +236,37 @@ public sealed class MainForm : Form
         try
         {
             using var capture = await SteamVrCompositorCapture.StartAsync(token);
+            var metricsClock = Stopwatch.StartNew();
+            var frames = 0;
+            double lastCaptureMs = 0;
+            double lastSendMs = 0;
             while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
             {
                 var profile = settings.Snapshot();
+                var captureClock = Stopwatch.StartNew();
                 var jpeg = await capture.ReadJpegAsync(profile.MaxWidth, profile.JpegQuality, token);
+                captureClock.Stop();
+                lastCaptureMs = captureClock.Elapsed.TotalMilliseconds;
                 if (jpeg.Length > 1500000) continue;
+
                 var packet = new byte[16 + jpeg.Length];
                 packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
                 packet[4] = 1;
                 BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
+
+                var sendClock = Stopwatch.StartNew();
                 await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                sendClock.Stop();
+                lastSendMs = sendClock.Elapsed.TotalMilliseconds;
+                frames++;
+                if (metricsClock.ElapsedMilliseconds >= 1000)
+                {
+                    var fps = frames / metricsClock.Elapsed.TotalSeconds;
+                    SetTracking($"SteamVR SBS • {fps:F1} FPS • captura/conversão {lastCaptureMs:F0} ms • envio {lastSendMs:F0} ms");
+                    frames = 0;
+                    metricsClock.Restart();
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
