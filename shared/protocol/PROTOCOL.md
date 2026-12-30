@@ -100,3 +100,8 @@ After receiving video, Android may send a periodic `stream_feedback` text messag
 ## Android headset optics (alpha)
 
 The Android bitmap eye renderer applies an adjustable radial barrel pre-distortion mesh independently to each eye. The control ranges from 0% (disabled) to 35% (maximum) and is intended as a rough starting adjustment for phone-based headsets. It is not a calibrated Shinecon lens profile, does not correct chromatic aberration, and currently applies to the JPEG/bitmap eye path only; H.264 SurfaceView output bypasses this mesh. Tune visually on the target phone and headset before treating the setting as accurate.
+
+
+## Windows procedural stereo test source (alpha)
+
+The Windows companion can optionally generate a procedural 3D test scene instead of capturing the desktop. It renders the scene independently for left and right virtual cameras, offsets the cameras by half of a 64 mm nominal IPD, applies the latest normalized Android orientation quaternion, and packs the two eye images horizontally into one JPEG frame. It announces `layout: "side_by_side"`, so Android crops each eye independently. The scene is a stereo rendering/calibration proof-of-concept; it does not make arbitrary desktop applications stereoscopic and is not an OpenXR runtime or driver. The fixed IPD and projection parameters are initial test values and require headset calibration.
