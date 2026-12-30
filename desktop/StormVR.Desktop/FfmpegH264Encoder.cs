@@ -42,6 +42,9 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         start.ArgumentList.Add("-i"); start.ArgumentList.Add("pipe:0");
         start.ArgumentList.Add("-an");
         start.ArgumentList.Add("-c:v"); start.ArgumentList.Add("h264_mf");
+        start.ArgumentList.Add("-rate_control"); start.ArgumentList.Add("ld_vbr");
+        start.ArgumentList.Add("-scenario"); start.ArgumentList.Add("video_conference");
+        start.ArgumentList.Add("-quality"); start.ArgumentList.Add("70");
         start.ArgumentList.Add("-profile:v"); start.ArgumentList.Add("baseline");
         start.ArgumentList.Add("-pix_fmt"); start.ArgumentList.Add("yuv420p");
         start.ArgumentList.Add("-b:v"); start.ArgumentList.Add("2500k");
