@@ -20,7 +20,7 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         _readerTask = ReadAccessUnits(_stop.Token);
     }
 
-    public static FfmpegH264Encoder? TryStart(int width, int height, Func<byte[], Task> onAccessUnit)
+    public static FfmpegH264Encoder? TryStart(int width, int height, bool hardware, Func<byte[], Task> onAccessUnit)
     {
         var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
         var executable = File.Exists(local) ? local : "ffmpeg.exe";
@@ -45,6 +45,7 @@ internal sealed class FfmpegH264Encoder : IAsyncDisposable
         start.ArgumentList.Add("-rate_control"); start.ArgumentList.Add("ld_vbr");
         start.ArgumentList.Add("-scenario"); start.ArgumentList.Add("video_conference");
         start.ArgumentList.Add("-quality"); start.ArgumentList.Add("70");
+        start.ArgumentList.Add("-hw_encoding"); start.ArgumentList.Add(hardware ? "1" : "0");
         start.ArgumentList.Add("-profile:v"); start.ArgumentList.Add("baseline");
         start.ArgumentList.Add("-pix_fmt"); start.ArgumentList.Add("yuv420p");
         start.ArgumentList.Add("-b:v"); start.ArgumentList.Add("2500k");
