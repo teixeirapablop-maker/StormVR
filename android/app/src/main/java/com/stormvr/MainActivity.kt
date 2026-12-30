@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,9 +20,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import okhttp3.*
+import okio.ByteString
+import org.json.JSONObject
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val Midnight = Color(0xFF080B16)
 private val SurfaceDark = Color(0xFF151D30)
@@ -29,10 +36,15 @@ private val Violet = Color(0xFF8B7CFF)
 
 class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var sensors: SensorManager
+    private val http = OkHttpClient()
+    private var socket: WebSocket? = null
+    private var paired = false
     private var hasGyro by mutableStateOf(false)
     private var mode by mutableStateOf("gyro")
     private var yaw by mutableFloatStateOf(0f)
     private var pitch by mutableFloatStateOf(0f)
+    private var connection by mutableStateOf("PC não conectado")
+    private var lastSensorTimestamp = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,58 +53,127 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, mode, yaw, pitch, { mode = it }) { dx, dy ->
-                    if (mode == "fake") {
-                        yaw = (yaw + dx * 0.25f).coerceIn(-180f, 180f)
-                        pitch = (pitch + dy * 0.25f).coerceIn(-85f, 85f)
-                    }
-                }
+                HomeScreen(hasGyro, mode, yaw, pitch, connection,
+                    onConnect = ::connectToHost,
+                    onDisconnect = ::disconnectHost,
+                    onModeChange = { mode = it; refreshSensor() },
+                    onDrag = { dx, dy ->
+                        if (mode == "fake") {
+                            yaw = (yaw + dx * 0.25f).coerceIn(-180f, 180f)
+                            pitch = (pitch + dy * 0.25f).coerceIn(-85f, 85f)
+                            sendTracking()
+                        }
+                    })
             }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::sensors.isInitialized && mode == "gyro") {
+    private fun connectToHost(ip: String, code: String) {
+        disconnectHost()
+        if (ip.isBlank() || code.length != 6) { connection = "Informe o IP e o código de 6 dígitos"; return }
+        connection = "Conectando a $ip..."
+        val request = Request.Builder().url("ws://$ip:8765/stormvr/").build()
+        socket = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(JSONObject().put("version", 1).put("type", "pair_request")
+                    .put("code", code).toString())
+                runOnUiThread { connection = "Conectado • aguardando aprovação" }
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val type = runCatching { JSONObject(text).optString("type") }.getOrDefault("")
+                runOnUiThread {
+                    when (type) {
+                        "pair_approved" -> { paired = true; connection = "StormVR Desktop conectado" }
+                        "pair_rejected" -> { paired = false; connection = "Código incorreto ou pareamento recusado" }
+                        "host_announcement" -> connection = "Host encontrado • enviando pareamento"
+                    }
+                }
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                runOnUiThread { paired = false; connection = "Falha: ${t.message ?: "verifique IP e firewall"}" }
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                runOnUiThread { paired = false; connection = "Desconectado" }
+            }
+        })
+    }
+
+    private fun disconnectHost() {
+        paired = false
+        socket?.close(1000, "User disconnected")
+        socket = null
+        connection = "PC não conectado"
+    }
+
+    private fun refreshSensor() {
+        sensors.unregisterListener(this)
+        if (mode == "gyro" && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
                 sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
             }
         }
     }
-    override fun onPause() {
-        if (::sensors.isInitialized) sensors.unregisterListener(this)
-        super.onPause()
-    }
+
+    override fun onResume() { super.onResume(); refreshSensor() }
+    override fun onPause() { sensors.unregisterListener(this); super.onPause() }
+    override fun onDestroy() { disconnectHost(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
+
     override fun onSensorChanged(event: SensorEvent) {
         if (mode != "gyro" || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
-        yaw = (yaw + event.values[1] * 1.5f).coerceIn(-180f, 180f)
-        pitch = (pitch - event.values[0] * 1.5f).coerceIn(-85f, 85f)
+        if (lastSensorTimestamp != 0L) {
+            val dt = ((event.timestamp - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            yaw = (yaw + Math.toDegrees((event.values[1] * dt).toDouble()).toFloat()).coerceIn(-180f, 180f)
+            pitch = (pitch - Math.toDegrees((event.values[0] * dt).toDouble()).toFloat()).coerceIn(-85f, 85f)
+            sendTracking()
+        }
+        lastSensorTimestamp = event.timestamp
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun sendTracking() {
+        if (!paired) return
+        val y = Math.toRadians(yaw.toDouble()) / 2.0
+        val p = Math.toRadians(pitch.toDouble()) / 2.0
+        val cy = cos(y); val sy = sin(y); val cp = cos(p); val sp = sin(p)
+        val qx = -sp * cy; val qy = cp * sy; val qz = sp * sy; val qw = cp * cy
+        val payload = JSONObject().put("version", 1).put("type", "tracking_sample")
+            .put("mode", mode).put("timestampMs", System.currentTimeMillis())
+            .put("orientation", JSONObject().put("x", qx).put("y", qy).put("z", qz).put("w", qw))
+        socket?.send(payload.toString())
+    }
 }
 
 @Composable
 private fun HomeScreen(
-    hasGyro: Boolean, mode: String, yaw: Float, pitch: Float,
+    hasGyro: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
+    onConnect: (String, String) -> Unit, onDisconnect: () -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
 ) {
-    var connection by remember { mutableStateOf("PC não conectado") }
-    Column(Modifier.fillMaxSize().background(Midnight).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    var ip by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Midnight).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("STORMVR", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
         Text("YOUR VR SPACE", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Conexão com o PC", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(connection, color = Color.LightGray)
-                Button(onClick = { connection = "Pareamento estará disponível no próximo marco." }) { Text("Conectar ao PC") }
-                Text("Wi-Fi primeiro • USB planejado", color = Color.Gray, fontSize = 12.sp)
+                Text(connection, color = Color.LightGray, fontSize = 13.sp)
+                OutlinedTextField(ip, { ip = it }, Modifier.fillMaxWidth(), label = { Text("IP do PC") }, singleLine = true,
+                    placeholder = { Text("192.168.0.100") })
+                OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(),
+                    label = { Text("Código de pareamento") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onConnect(ip.trim(), code) }, modifier = Modifier.weight(1f)) { Text("Conectar") }
+                    OutlinedButton(onClick = onDisconnect) { Text("Desconectar") }
+                }
+                Text("Celular e PC precisam estar na mesma rede Wi-Fi.", color = Color.Gray, fontSize = 11.sp)
             }
         }
         Card(
             Modifier.fillMaxWidth().weight(1f).pointerInput(mode) {
                 detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) }
-            },
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)
+            }, colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)
         ) {
             Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -109,6 +190,6 @@ private fun HomeScreen(
                 }
             }
         }
-        Text("StormVR • protótipo inicial", color = Color.Gray, fontSize = 11.sp)
+        Text("StormVR • Wi-Fi pairing alpha", color = Color.Gray, fontSize = 11.sp)
     }
 }
