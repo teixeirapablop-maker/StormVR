@@ -50,7 +50,7 @@
 - [ ] Add H.264 SBS eye cropping.
 - [x] Add adjustable Android barrel pre-distortion mesh per eye for phone-headset optics (JPEG/bitmap path).
 - [ ] Calibrate optical distortion coefficients against the actual Shinecon lens geometry and validate visually on-device.
-- [ ] Spatial audio foundation.
+- [x] Add Windows WASAPI loopback capture and Android PCM16 playback over the SVA1 audio stream (alpha, CI validation pending).\n- [ ] Add audio device selection, volume/mute controls, resampling, jitter buffering, and audio/video synchronization.\n- [ ] Add spatial/HRTF audio rendering and validate on target hardware.
 
 ## Milestone 4 — Connectivity and release
 - [ ] USB transport.
@@ -68,3 +68,11 @@ Only mark runtime features complete after implementation and validation on targe
 - [x] Pack left/right D3D11 readbacks directly into the final SBS buffer, removing two intermediate eye buffers and an extra full-frame packing pass.
 - [x] Report compositor stream FPS, capture/conversion time, and WebSocket send time in the Windows host UI.
 - [ ] Profile GPU readback stalls and end-to-end latency on the target SteamVR PC; asynchronous staging/query pipeline remains a future optimization if measurements justify it.
+
+
+## Audio streaming foundation
+- [x] Capture the Windows default playback endpoint with WASAPI loopback.
+- [x] Transport PCM16 audio in timestamped SVA1 binary packets alongside video.
+- [x] Play incoming PCM through Android AudioTrack.
+- [x] Serialize audio and video WebSocket sends through a shared gate.
+- [ ] Measure audio continuity, buffering, and A/V synchronization on the target PC and phone.
