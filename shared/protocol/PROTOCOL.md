@@ -95,3 +95,8 @@ After receiving video, Android may send a periodic `stream_feedback` text messag
 - Windows maps the reported receive rate to conservative JPEG profiles: below 8 FPS uses up to 480 px / quality 42 / 6.25 FPS; below 11 FPS uses up to 720 px / quality 52 / about 9 FPS; otherwise it uses the requested width / quality 62 / about 12 FPS.
 - This first adaptive loop applies to JPEG fallback only. H.264 currently keeps its negotiated encoder settings; feedback is accepted for telemetry but does not reconfigure the running encoder.
 - Profiles are alpha heuristics and require real Wi-Fi and device testing before tuning.
+
+
+## Android headset optics (alpha)
+
+The Android bitmap eye renderer applies an adjustable radial barrel pre-distortion mesh independently to each eye. The control ranges from 0% (disabled) to 35% (maximum) and is intended as a rough starting adjustment for phone-based headsets. It is not a calibrated Shinecon lens profile, does not correct chromatic aberration, and currently applies to the JPEG/bitmap eye path only; H.264 SurfaceView output bypasses this mesh. Tune visually on the target phone and headset before treating the setting as accurate.
