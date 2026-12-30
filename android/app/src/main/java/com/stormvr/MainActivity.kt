@@ -1248,7 +1248,7 @@ private fun HomeScreen(
             }
         }
         Card(
-            Modifier.fillMaxWidth().height(if (mode == "hand") 370.dp else 230.dp).pointerInput(mode) {
+            Modifier.fillMaxWidth().height(if (mode == "hand") 560.dp else 230.dp).pointerInput(mode) {
                 detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) }
             }, colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp)
         ) {
