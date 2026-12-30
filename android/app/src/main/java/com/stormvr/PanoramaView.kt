@@ -97,7 +97,10 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        if (texture == 0 || uploadedEnvironment != environment) {\n            createTexture(makePanorama(environment))\n            uploadedEnvironment = environment\n        }
+        if (texture == 0 || uploadedEnvironment != environment) {
+            createTexture(makePanorama(environment))
+            uploadedEnvironment = environment
+        }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         val y = Math.toRadians(yaw.toDouble()).toFloat()
         val p = Math.toRadians(pitch.toDouble()).toFloat()
@@ -118,7 +121,9 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
         buffer.position(3)
         GLES20.glEnableVertexAttribArray(uvHandle)
         GLES20.glVertexAttribPointer(uvHandle, 2, GLES20.GL_FLOAT, false, 20, buffer)
-        for (strip in 0 until 48) {\n            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, strip * verticesPerStrip, verticesPerStrip)\n        }
+        for (strip in 0 until 48) {
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, strip * verticesPerStrip, verticesPerStrip)
+        }
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(uvHandle)
     }
@@ -167,7 +172,8 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
         val height = 512
         val pixels = IntArray(width * height)
         val random = Random(5601)
-        val stars = List(220) { random.nextInt(width) to random.nextInt(height / 2) }\n        val starSet = stars.map { it.first + it.second * width }.toHashSet()
+        val stars = List(220) { random.nextInt(width) to random.nextInt(height / 2) }
+        val starSet = stars.map { it.first + it.second * width }.toHashSet()
         for (y in 0 until height) {
             val v = y.toFloat() / height
             for (x in 0 until width) {
