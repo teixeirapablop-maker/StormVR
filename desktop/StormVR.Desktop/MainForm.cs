@@ -21,6 +21,7 @@ public sealed class MainForm : Form
     private volatile bool _sideBySideInput;
     private volatile bool _stereoSceneEnabled;
     private volatile bool _steamVrMirrorEnabled;
+    private volatile bool _steamVrCompositorEnabled;
     private readonly object _trackingGate = new();
     private (double X, double Y, double Z, double W) _latestOrientation = (0, 0, 0, 1);
     private readonly UdpClient _poseBridge = new();
@@ -48,8 +49,10 @@ public sealed class MainForm : Form
         stereoScene.CheckedChanged += (_, _) => _stereoSceneEnabled = stereoScene.Checked;
         var steamVrMirror = new CheckBox { Text = "Capturar janela do SteamVR (VR View) em vez da área de trabalho", AutoSize = true, Location = new Point(32, 385), ForeColor = Color.FromArgb(100, 220, 190), BackColor = BackColor };
         steamVrMirror.CheckedChanged += (_, _) => _steamVrMirrorEnabled = steamVrMirror.Checked;
-        var note = new Label { Text = "A cena 3D gera perspectivas independentes para cada olho. O modo SBS envia conteúdo que já está estéreo. A captura SteamVR procura a janela VR View e envia a imagem visível dela; deixe o espelho aberto durante a transmissão. Esta é uma captura da janela, não acesso direto às texturas internas do compositor.", AutoSize = false, Width = 710, Height = 100, Location = new Point(32, 425), ForeColor = Color.Gray };
-        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, steamVrMirror, note]);
+        var steamVrCompositor = new CheckBox { Text = "Capturar diretamente as texturas dos dois olhos pelo compositor SteamVR (D3D11)", AutoSize = true, Location = new Point(32, 420), ForeColor = Color.FromArgb(255, 190, 110), BackColor = BackColor };
+        steamVrCompositor.CheckedChanged += (_, _) => _steamVrCompositorEnabled = steamVrCompositor.Checked;
+        var note = new Label { Text = "A captura do compositor usa uma ponte OpenVR/D3D11 separada e envia os olhos esquerdo e direito em SBS. Requer SteamVR ativo e um aplicativo VR renderizando. A captura VR View continua disponível como alternativa.", AutoSize = false, Width = 710, Height = 90, Location = new Point(32, 455), ForeColor = Color.Gray };
+        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, steamVrMirror, steamVrCompositor, note]);
         Shown += (_, _) => StartHost();
         FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); _poseBridge.Dispose(); };
     }
@@ -140,7 +143,7 @@ public sealed class MainForm : Form
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
                             var stereoLayout = (_sideBySideInput || _stereoSceneEnabled) ? "side_by_side" : "mono";
-                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono" && !_steamVrMirrorEnabled)
+                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono" && !_steamVrMirrorEnabled && !_steamVrCompositorEnabled)
                             {
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
                                 var width = Math.Min(640, bounds.Width) & ~1;
@@ -174,6 +177,12 @@ public sealed class MainForm : Form
                                     await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, source = _steamVrMirrorEnabled ? "steamvr_mirror_window" : "desktop", targetFps = 12, maxWidth = 960 }, token);
                                     _ = StreamDesktop(socket, token, jpegSettings, _steamVrMirrorEnabled);
                                 }
+                            }
+                            else if (_steamVrCompositorEnabled)
+                            {
+                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = "side_by_side", source = "steamvr_compositor_d3d11", targetFps = 30, maxWidth = 960 }, token);
+                                _ = StreamSteamVrCompositor(socket, token, jpegSettings);
+                                SetStatus("SteamVR compositor • capturando os dois olhos via D3D11");
                             }
                             else if (_stereoSceneEnabled)
                             {
@@ -220,6 +229,28 @@ public sealed class MainForm : Form
         }
     }
 
+
+    private async Task StreamSteamVrCompositor(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings)
+    {
+        try
+        {
+            using var capture = await SteamVrCompositorCapture.StartAsync(token);
+            while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
+            {
+                var profile = settings.Snapshot();
+                var jpeg = await capture.ReadJpegAsync(profile.MaxWidth, profile.JpegQuality, token);
+                if (jpeg.Length > 1500000) continue;
+                var packet = new byte[16 + jpeg.Length];
+                packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
+                packet[4] = 1;
+                BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
+                await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { SetStatus($"Captura direta do compositor indisponível: {ex.Message}"); }
+    }
 
     private async Task StreamStereoScene(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings)
     {
