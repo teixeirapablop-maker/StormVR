@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var streamFps by mutableFloatStateOf(0f)
     private var lastFrameAtMs = 0L
     private var lastFeedbackAtMs = 0L
+    private var videoBytesSinceFeedback = 0L
     private val pcmAudioPlayer = PcmAudioPlayer()
     private val clockSynchronizer = ClockSynchronizer()
     private val clockSyncHandler = Handler(Looper.getMainLooper())
@@ -391,6 +392,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     return
                 }
                 val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
+                if (framed) videoBytesSinceFeedback += packet.size.toLong()
                 val codec = if (framed) packet[4].toInt() and 0xff else 1
                 val offset = if (framed) 16 else 0
                 val senderTimestampMs = if (framed) java.nio.ByteBuffer.wrap(packet, 8, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).long else System.currentTimeMillis()
@@ -493,7 +495,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun sendStreamFeedback(webSocket: WebSocket, measuredFps: Float) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastFeedbackAtMs < 2000L) return
+        val elapsedMs = (now - lastFeedbackAtMs).coerceAtLeast(1L)
         lastFeedbackAtMs = now
+        val receivedMbps = (videoBytesSinceFeedback.toDouble() * 8.0 / elapsedMs.toDouble() / 1000.0).coerceIn(0.0, 1000.0)
+        videoBytesSinceFeedback = 0L
         val safeFps = measuredFps.coerceIn(0f, 60f)
         val maxWidth = when {
             safeFps < 8f -> 480
@@ -507,6 +512,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             .put("maxWidth", maxWidth)
             .put("clientRttMs", if (hasRttSample) smoothedRttMs.toDouble() else -1.0)
             .put("clientJitterMs", if (hasRttSample) rttJitterMs.toDouble() else -1.0)
+            .put("clientReceiveMbps", receivedMbps)
             .put("timestampMs", now)
         webSocket.send(feedback.toString())
     }
