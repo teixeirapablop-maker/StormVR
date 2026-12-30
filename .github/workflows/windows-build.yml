@@ -1,0 +1,17 @@
+name: Windows validation
+on:
+  push:
+    paths: ["desktop/**", ".github/workflows/windows-build.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/windows-build.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build Windows desktop host
+        run: dotnet build desktop/StormVR.Desktop/StormVR.Desktop.csproj -c Release
