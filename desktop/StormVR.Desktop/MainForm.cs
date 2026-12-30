@@ -199,7 +199,7 @@ public sealed class MainForm : Form
                                 if (encoder is not null)
                                 {
                                     await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", width, height, targetFps = 15 }, token);
-                                    _ = StreamDesktopH264(socket, token, encoder, width, height);
+                                    _ = StreamDesktopH264(socket, token, encoder, jpegSettings, width, height);
                                 }
                                 else
                                 {
@@ -410,7 +410,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private static async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder encoder, int width, int height)
+    private static async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder encoder, AdaptiveStreamSettings settings, int width, int height)
     {
         await using (encoder)
         {
@@ -420,7 +420,8 @@ public sealed class MainForm : Form
                 {
                     var frame = CaptureDesktopBgr24(width, height);
                     await encoder.WriteFrameAsync(frame, token);
-                    await Task.Delay(66, token);
+                    var profile = settings.Snapshot();
+                    await Task.Delay(profile.FrameIntervalMs, token);
                 }
                 catch (OperationCanceledException) { return; }
                 catch (Exception) { return; }
