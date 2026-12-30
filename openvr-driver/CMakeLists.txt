@@ -24,11 +24,15 @@ target_link_libraries(driver_stormvr PRIVATE ws2_32)
 set_target_properties(driver_stormvr PROPERTIES
   OUTPUT_NAME "driver_stormvr"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/bin/win64"
-  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/bin/win64")
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/bin/win64"
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/stormvr/bin/win64"
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/stormvr/bin/win64"
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/stormvr/bin/win64"
+  LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/stormvr/bin/win64")
 
-file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/resources")
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/resources/settings")
 configure_file(resources/driver.vrdrivermanifest "${CMAKE_BINARY_DIR}/stormvr/driver.vrdrivermanifest" COPYONLY)
-configure_file(resources/default.vrsettings "${CMAKE_BINARY_DIR}/stormvr/resources/default.vrsettings" COPYONLY)
+configure_file(resources/default.vrsettings "${CMAKE_BINARY_DIR}/stormvr/resources/settings/default.vrsettings" COPYONLY)
 
 configure_file(Install-StormVR-OpenVRDriver.ps1 "${CMAKE_BINARY_DIR}/stormvr/Install-StormVR-OpenVRDriver.ps1" COPYONLY)
 configure_file(Remove-StormVR-OpenVRDriver.ps1 "${CMAKE_BINARY_DIR}/stormvr/Remove-StormVR-OpenVRDriver.ps1" COPYONLY)
