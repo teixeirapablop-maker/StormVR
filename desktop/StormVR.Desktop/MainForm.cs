@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Drawing.Imaging;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -116,7 +117,9 @@ public sealed class MainForm : Form
                         var supplied = root.TryGetProperty("code", out var c) ? c.GetString() : "";
                         paired = supplied == _code;
                         await Send(socket, new { version = 1, type = paired ? "pair_approved" : "pair_rejected" }, token);
-                        SetStatus(paired ? "Celular pareado com sucesso" : "Código incorreto • tentativa recusada");
+                        SetStatus(paired ? "Celular pareado • iniciando transmissão da tela" : "Código incorreto • tentativa recusada");
+                        if (paired)
+                            _ = StreamDesktop(socket, token);
                     }
                     else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
                     {
@@ -136,6 +139,54 @@ public sealed class MainForm : Form
                     SetStatus("Celular desconectado • aguardando nova conexão");
             }
         }
+    }
+
+
+    private static async Task StreamDesktop(WebSocket socket, CancellationToken token)
+    {
+        // Alpha preview: JPEG binary frames, low resolution and frame rate.
+        while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
+        {
+            try
+            {
+                var frame = CaptureDesktopJpeg(960, 55L);
+                if (frame.Length > 1500000)
+                {
+                    await Task.Delay(250, token);
+                    continue;
+                }
+                await socket.SendAsync(new ArraySegment<byte>(frame), WebSocketMessageType.Binary, true, token);
+                await Task.Delay(125, token);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (WebSocketException) { return; }
+            catch (IOException) { return; }
+            catch (Exception) { await Task.Delay(500, token); }
+        }
+    }
+
+    private static byte[] CaptureDesktopJpeg(int maxWidth, long quality)
+    {
+        var bounds = Screen.PrimaryScreen?.Bounds ?? throw new InvalidOperationException("Nenhuma tela disponível");
+        var width = Math.Min(maxWidth, bounds.Width);
+        var height = Math.Max(1, (int)Math.Round(bounds.Height * (width / (double)bounds.Width)));
+        using var source = new Bitmap(bounds.Width, bounds.Height);
+        using (var graphics = Graphics.FromImage(source))
+            graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size);
+
+        using var scaled = new Bitmap(width, height);
+        using (var graphics = Graphics.FromImage(scaled))
+        {
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            graphics.DrawImage(source, 0, 0, width, height);
+        }
+
+        using var output = new MemoryStream();
+        var encoder = ImageCodecInfo.GetImageEncoders().First(codec => codec.MimeType == "image/jpeg");
+        using var parameters = new EncoderParameters(1);
+        parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+        scaled.Save(output, encoder, parameters);
+        return output.ToArray();
     }
 
     private static async Task<string> ReadHttpHeaders(NetworkStream stream, CancellationToken token)
