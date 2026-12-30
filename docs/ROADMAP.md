@@ -188,3 +188,4 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Add a reset action for lens centers, radial strength, and IPD.
 - [ ] Validate optical center values, distortion direction, eye alignment, and comfort on the physical Shinecon headset.
 - [ ] Persist calibration values per device after physical validation.
+- [x] Persist the Shinecon optical calibration profile locally across app launches (single-device profile; no cloud sync or automatic headset detection).
