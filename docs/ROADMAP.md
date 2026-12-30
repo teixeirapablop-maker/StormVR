@@ -243,3 +243,12 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - Falhas de alocação por falta de memória e erros de decodificação são tratados como descarte do quadro, sem derrubar o worker de vídeo.
 - A proteção reduz risco de picos de memória causados por quadros malformados ou inesperadamente grandes; os limites precisam ser reavaliados se o projeto passar a suportar resoluções maiores.
 - CI confirma compilação, mas estabilidade e consumo real de memória ainda exigem teste prolongado no telefone alvo.
+
+
+## Recuperação resiliente do decoder H.264 Android (implementada em código)
+- O cliente limita cada access unit H.264 a 8 MiB antes de analisar NALs ou copiar dados para o MediaCodec.
+- Falhas de estado do codec, runtime e buffers de entrada incompatíveis reinicializam o decoder e voltam a aguardar um IDR com SPS/PPS.
+- A criação/recriação do MediaCodec usa backoff exponencial (250 ms até 8 s), evitando tentativas contínuas a cada quadro quando o dispositivo não consegue iniciar o decoder.
+- Após sequência de 12 buffers de entrada indisponíveis, o decoder é reinicializado com backoff; parâmetros SPS/PPS em cache são preservados para a próxima recuperação.
+- A renegociação de resolução continua vinculada ao evento stream_info e recriação da superfície/decoder com as dimensões anunciadas pelo host.
+- A compilação automatizada ainda precisa confirmar esta alteração; recuperação real depende de teste com diferentes aparelhos, codecs e mudanças de resolução.
