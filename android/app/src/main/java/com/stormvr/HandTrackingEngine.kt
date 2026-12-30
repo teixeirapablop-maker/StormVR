@@ -22,8 +22,8 @@ class HandTrackingEngine(
     data class Orientation(val yaw: Float, val pitch: Float)
 
     private class OneEuroFilter(
-        private val minCutoff: Float = 3.0f,
-        private val beta: Float = 0.22f,
+        private var minCutoff: Float = 3.0f,
+        private var beta: Float = 0.22f,
         private val derivativeCutoff: Float = 1.4f
     ) {
         private var initialized = false
@@ -81,6 +81,19 @@ class HandTrackingEngine(
     private var hasSample = false
     private var invertHorizontal = false
     private var invertVertical = false
+    private var responseProfile = 1
+
+    @Synchronized
+    fun configureResponse(profile: Int) {
+        responseProfile = profile.coerceIn(0, 2)
+        val (cutoff, beta) = when (responseProfile) {
+            0 -> 2.0f to 0.12f // smoother, with more filtering
+            2 -> 4.5f to 0.35f // faster response during quick movements
+            else -> 3.0f to 0.22f
+        }
+        xFilter.configure(cutoff, beta)
+        yFilter.configure(cutoff, beta)
+    }
 
     @Synchronized
     fun configure(horizontalDegrees: Float, verticalDegrees: Float, invertX: Boolean, invertY: Boolean) {
