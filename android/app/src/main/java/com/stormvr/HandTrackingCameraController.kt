@@ -11,6 +11,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.LifecycleOwner
 import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
@@ -37,6 +38,7 @@ class HandTrackingCameraController(
     private val modelExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val inferenceInFlight = AtomicBoolean(false)
     @Volatile private var landmarker: HandLandmarker? = null
+    private val pendingMpImage = java.util.concurrent.atomic.AtomicReference<MPImage?>(null)
     @Volatile private var closed = false
     private var cameraProvider: ProcessCameraProvider? = null
     private var boundOwner: LifecycleOwner? = null
@@ -99,7 +101,11 @@ class HandTrackingCameraController(
                     .setMinHandPresenceConfidence(0.50f)
                     .setMinTrackingConfidence(0.50f)
                     .setResultListener { result, _ -> handleResult(result) }
-                    .setErrorListener { error -> onStatus("Falha no reconhecimento: ${error.message ?: "erro"}") }
+                    .setErrorListener { error ->
+                        pendingMpImage.getAndSet(null)?.close()
+                        inferenceInFlight.set(false)
+                        onStatus("Falha no reconhecimento: ${error.message ?: "erro"}")
+                    }
                     .build()
                 landmarker = HandLandmarker.createFromOptions(appContext, options)
                 onStatus("Modelo pronto • iniciando câmera")
@@ -120,6 +126,7 @@ class HandTrackingCameraController(
             bitmap = proxy.toBitmap()
             val rotated = rotateIfNeeded(bitmap, proxy.imageInfo.rotationDegrees)
             val image = BitmapImageBuilder(rotated).build()
+            pendingMpImage.getAndSet(image)?.close()
             val timestamp = SystemClock.elapsedRealtimeNanos()
             landmarker?.detectAsync(image, timestamp / 1_000_000L)
             // MediaPipe consumes the MPImage asynchronously. The converted bitmap is independent
@@ -156,6 +163,7 @@ class HandTrackingCameraController(
             onHandPosition(x, y, confidence, SystemClock.elapsedRealtimeNanos())
             onStatus("Mão rastreada • acompanhamento ativo")
         } finally {
+            pendingMpImage.getAndSet(null)?.close()
             inferenceInFlight.set(false)
         }
     }
@@ -172,6 +180,7 @@ class HandTrackingCameraController(
         if (closed) return
         closed = true
         stop()
+        runCatching { pendingMpImage.getAndSet(null)?.close() }
         runCatching { landmarker?.close() }
         landmarker = null
         cameraExecutor.shutdownNow()
