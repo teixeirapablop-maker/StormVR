@@ -25,8 +25,11 @@
 - [x] Primary-display capture on Windows.
 - [x] JPEG binary-frame transport over the paired WebSocket.
 - [x] Android JPEG decoding and live preview surface.
+- [x] Add SVF1 binary frame header with codec ID and capture timestamp.
+- [x] Negotiate/announce preview codec and target cadence with `stream_info`.
+- [x] Display measured receive FPS in the Android preview.
 - [ ] Validate real-time preview on the target phone and measure throughput / latency.
-- [ ] Replace JPEG preview with H.264 hardware/software encoder pipeline.
+- [ ] Add Windows H.264 hardware/software encoder pipeline (not implemented yet).
 - [ ] Add Android MediaCodec decoder, adaptive bitrate, and reconnect handling.
 
 ## Milestone 3 — VR experience
