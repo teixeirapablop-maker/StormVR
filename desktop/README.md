@@ -99,3 +99,8 @@ The Android client reports observed incoming SVF1 video throughput over a rollin
 - High: up to 640 px wide, approximately 1600 kbps, 83 ms capture interval.
 
 Each encoder restart announces updated dimensions and bitrate in `stream_info`; Android recreates MediaCodec when dimensions change. Expect a short interruption while the new encoder emits its first keyframe. This remains alpha behavior and requires physical Wi-Fi/USB testing; it is not yet a measured available-bandwidth controller.
+
+
+### H.264 Side-by-Side passthrough
+
+When the source desktop is already displaying Side-by-Side stereo content, enable the SBS input option. If the Android client advertises H.264 and the H.264 encoder is available, the host now encodes that existing SBS frame as H.264 and announces `layout: side_by_side`. Android decodes once and crops the two eye viewports in its OpenGL renderer. If H.264 startup or adaptive restart fails, the host falls back to JPEG while preserving the SBS layout. This does not generate depth from a mono desktop image. The stereo test scene and direct SteamVR compositor path continue to use their dedicated JPEG pipelines.
