@@ -1,0 +1,8 @@
+{
+  "driver_stormvr": {
+    "enable": true
+  },
+  "steamvr": {
+    "requireHmd": false
+  }
+}
