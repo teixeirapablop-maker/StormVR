@@ -90,6 +90,8 @@ After pairing, the Android client echoes the monotonic timestamp in each heartbe
 
 ## Adaptive H.264 bitrate and resolution
 
+Quality-tier selection uses hysteresis to avoid oscillation: two consecutive degraded feedback samples trigger a one-tier reduction, while five consecutive healthy samples are required for a one-tier increase. The controller considers FPS, RTT, jitter, and observed delivered video throughput. These thresholds are conservative starting heuristics and need tuning on real devices.
+
 The Android client reports observed incoming SVF1 video throughput over a rolling feedback interval, alongside receive FPS, heartbeat RTT, and jitter. The throughput value is the rate of video bytes actually delivered to the app; it is not a speed test and does not reveal unused network capacity. The Windows host uses its feedback-driven quality tier to restart the FFmpeg H.264 encoder at a frame boundary with a matching resolution/bitrate profile:
 
 - Low: 320 px wide, approximately 450 kbps, 160 ms capture interval.
