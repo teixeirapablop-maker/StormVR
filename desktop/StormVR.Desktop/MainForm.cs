@@ -122,6 +122,7 @@ public sealed class MainForm : Form
                         SetStatus(paired ? "Celular pareado • iniciando transmissão da tela" : "Código incorreto • tentativa recusada");
                         if (paired)
                         {
+                            var jpegSettings = new AdaptiveStreamSettings();
                             var requestedCodecs = root.TryGetProperty("videoCodecs", out var codecs) && codecs.ValueKind == JsonValueKind.Array
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
@@ -157,13 +158,13 @@ public sealed class MainForm : Form
                                 else
                                 {
                                     await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
-                                    _ = StreamDesktop(socket, token);
+                                    _ = StreamDesktop(socket, token, jpegSettings);
                                 }
                             }
                             else
                             {
                                 await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
-                                _ = StreamDesktop(socket, token);
+                                _ = StreamDesktop(socket, token, jpegSettings);
                             }
                         }
                     }
@@ -171,6 +172,16 @@ public sealed class MainForm : Form
                     {
                         var mode = root.TryGetProperty("mode", out var m) ? m.GetString() : "unknown";
                         SetTracking($"Tracking recebido • {mode} • quaternion ({x:F2}, {y:F2}, {z:F2}, {w:F2})");
+                    }
+                    else if (type == "stream_feedback" && paired)
+                    {
+                        var clientFps = root.TryGetProperty("clientFps", out var fpsValue) && fpsValue.TryGetDouble(out var parsedFps)
+                            ? Math.Clamp(parsedFps, 0d, 60d) : 0d;
+                        var requestedWidth = root.TryGetProperty("maxWidth", out var widthValue) && widthValue.TryGetInt32(out var parsedWidth)
+                            ? Math.Clamp(parsedWidth, 320, 1280) : 640;
+                        var quality = clientFps < 8d ? StreamQuality.Low : clientFps < 11d ? StreamQuality.Medium : StreamQuality.High;
+                        jpegSettings.Update(requestedWidth, quality);
+                        SetTracking($"Vídeo adaptativo • {clientFps:F1} FPS no celular • {quality}");
                     }
                 }
             }
@@ -188,14 +199,15 @@ public sealed class MainForm : Form
     }
 
 
-    private static async Task StreamDesktop(WebSocket socket, CancellationToken token)
+    private static async Task StreamDesktop(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings)
     {
         // Alpha preview: JPEG binary frames, low resolution and frame rate.
         while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
         {
             try
             {
-                var jpeg = CaptureDesktopJpeg(960, 58L);
+                var profile = settings.Snapshot();
+                var jpeg = CaptureDesktopJpeg(profile.MaxWidth, profile.JpegQuality);
                 if (jpeg.Length > 1500000)
                 {
                     await Task.Delay(250, token);
@@ -208,7 +220,7 @@ public sealed class MainForm : Form
                 BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
                 await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
-                await Task.Delay(83, token);
+                await Task.Delay(profile.FrameIntervalMs, token);
             }
             catch (OperationCanceledException) { return; }
             catch (WebSocketException) { return; }
