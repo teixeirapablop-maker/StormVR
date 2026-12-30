@@ -43,6 +43,7 @@ internal class PcmAudioPlayer {
             track?.let { runCatching { it.pause(); it.flush(); it.stop(); it.release() } }
             sampleRate = rate
             channels = channelCount
+            lastPlaybackSpeed = 1f
             queue.clear()
             val mask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
             val minimum = AudioTrack.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
