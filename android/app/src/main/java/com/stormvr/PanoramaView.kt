@@ -41,6 +41,8 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
     @Volatile private var environment = "Espaço"
     private var program = 0
     private var texture = 0
+    private var uploadedEnvironment = ""
+    private var verticesPerStrip = 0
     private var vertexBuffer: FloatBuffer? = null
     private var vertexCount = 0
     private var positionHandle = 0
@@ -86,6 +88,7 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
         samplerHandle = GLES20.glGetUniformLocation(program, "uTexture")
         buildSphere()
         createTexture(makePanorama(environment))
+        uploadedEnvironment = environment
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -94,7 +97,7 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        if (texture == 0) createTexture(makePanorama(environment))
+        if (texture == 0 || uploadedEnvironment != environment) {\n            createTexture(makePanorama(environment))\n            uploadedEnvironment = environment\n        }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         val y = Math.toRadians(yaw.toDouble()).toFloat()
         val p = Math.toRadians(pitch.toDouble()).toFloat()
@@ -115,7 +118,7 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
         buffer.position(3)
         GLES20.glEnableVertexAttribArray(uvHandle)
         GLES20.glVertexAttribPointer(uvHandle, 2, GLES20.GL_FLOAT, false, 20, buffer)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, vertexCount)
+        for (strip in 0 until 48) {\n            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, strip * verticesPerStrip, verticesPerStrip)\n        }
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(uvHandle)
     }
@@ -124,6 +127,7 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
         val data = ArrayList<Float>()
         val stacks = 48
         val slices = 96
+        verticesPerStrip = (slices + 1) * 2
         for (stack in 0 until stacks) {
             val lat0 = Math.PI * (-0.5 + stack.toDouble() / stacks)
             val lat1 = Math.PI * (-0.5 + (stack + 1).toDouble() / stacks)
@@ -163,7 +167,7 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
         val height = 512
         val pixels = IntArray(width * height)
         val random = Random(5601)
-        val stars = List(220) { random.nextInt(width) to random.nextInt(height / 2) }
+        val stars = List(220) { random.nextInt(width) to random.nextInt(height / 2) }\n        val starSet = stars.map { it.first + it.second * width }.toHashSet()
         for (y in 0 until height) {
             val v = y.toFloat() / height
             for (x in 0 until width) {
@@ -187,7 +191,7 @@ private class PanoramaRenderer : GLSurfaceView.Renderer {
                     }
                     else -> {
                         val base = mix(rgb(2, 7, 24), rgb(20, 34, 75), (1f - t).coerceIn(0f, 1f))
-                        val star = stars.any { it.first == x && it.second == y }
+                        val star = starSet.contains(x + y * width)
                         if (star) rgb(210, 224, 255) else base
                     }
                 }
