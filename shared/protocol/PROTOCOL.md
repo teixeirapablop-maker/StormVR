@@ -21,10 +21,10 @@ Additional fields are defined by message type. The earlier proposed generic `ses
 
 ## Pairing
 
-Android sends:
+Android sends a six-digit pairing code and the codecs it can decode:
 
 ```json
-{ "version": 1, "type": "pair_request", "code": "123456" }
+{ "version": 1, "type": "pair_request", "code": "123456", "videoCodecs": ["h264", "jpeg"] }
 ```
 
 Windows replies with one of:
@@ -71,14 +71,13 @@ Discovery, capabilities negotiation, session start/stop, heartbeat, stream metad
 
 USB will use the same logical message contract through a separate transport adapter. Video transport and codec negotiation will be designed separately after latency and device compatibility testing.
 
-## Desktop preview frames (alpha)
+## Desktop video frames (alpha)
 
-After a successful `pair_approved`, the Windows host begins sending binary WebSocket messages containing complete JPEG frames. These are not JSON messages.
+After pairing, the host sends a `stream_info` JSON message, followed by binary SVF1 frames. The SVF1 header is 16 bytes: ASCII magic `SVF1` (4 bytes), codec ID (1 byte), flags (1 byte), reserved (2 bytes), Unix timestamp in milliseconds (unsigned little-endian, 8 bytes), then payload.
 
-- Maximum encoded frame size: 1.5 MB.
-- Target width: up to 960 pixels, preserving desktop aspect ratio.
-- Target cadence: approximately 8 frames per second.
-- JPEG quality target: 55.
-- Android decodes each binary message to a bitmap and displays the latest frame.
+- Codec ID `1`: JPEG payload; Android decodes to a bitmap.
+- Codec ID `2`: H.264 Annex-B access unit; Android decodes with `MediaCodec` to a `SurfaceView`.
 
-This is a low-resolution preview transport to prove end-to-end screen capture and delivery. It is not the final VR video pipeline: it has no H.264 hardware encoding, adaptive bitrate, frame pacing, stereo projection, or latency guarantees. A later media transport should use a video codec and a media-oriented transport such as WebRTC or a dedicated UDP pipeline.
+The Android pairing request advertises `videoCodecs`. Windows prefers H.264 only when the client advertises it and a compatible FFmpeg executable with the Windows Media Foundation `h264_mf` encoder is available; otherwise it advertises JPEG. H.264 stream metadata includes `width`, `height`, and `targetFps`. JPEG metadata includes `maxWidth` and `targetFps`.
+
+The current H.264 target is 640 pixels wide and 15 FPS at approximately 2.5 Mbps; JPEG fallback targets up to 960 pixels and 12 FPS. These are alpha targets, not measured guarantees. The H.264 encoder/decoder integration is implemented but still requires runtime validation on the actual Windows PC and Android phone. Adaptive bitrate, latency measurement, reconnect recovery, and stereo depth remain future work.
