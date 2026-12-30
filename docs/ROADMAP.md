@@ -20,10 +20,12 @@
 - [ ] Add stronger session authentication and encrypted transport before public release.
 
 ## Milestone 2 — Desktop streaming
-- [ ] Windows display capture.
-- [ ] Hardware/software video encoder selection.
-- [ ] Android stream receiver and decoder.
-- [ ] Reconnection and latency diagnostics.
+- [x] Primary-display capture on Windows.
+- [x] JPEG binary-frame transport over the paired WebSocket.
+- [x] Android JPEG decoding and live preview surface.
+- [ ] Validate real-time preview on the target phone and measure throughput / latency.
+- [ ] Replace JPEG preview with H.264 hardware/software encoder pipeline.
+- [ ] Add Android MediaCodec decoder, adaptive bitrate, and reconnect handling.
 
 ## Milestone 3 — VR experience
 - [ ] Stereoscopic rendering.
