@@ -137,7 +137,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
                     onModeChange = { mode = it; refreshSensor() },
-                    audioVolume = audioVolume,\n                    audioMuted = audioMuted,\n                    onAudioVolumeChange = { audioVolume = it; pcmAudioPlayer.setVolume(it) },\n                    onAudioMuteChange = { audioMuted = it; pcmAudioPlayer.setMuted(it) },\n                    onDrag = { dx, dy ->
+                    audioVolume = audioVolume,
+                    audioMuted = audioMuted,
+                    onAudioVolumeChange = { audioVolume = it; pcmAudioPlayer.setVolume(it) },
+                    onAudioMuteChange = { audioMuted = it; pcmAudioPlayer.setMuted(it) },
+                    onDrag = { dx, dy ->
                         if (mode == "fake") {
                             yaw = wrapDegrees(yaw + dx * 0.25f)
                             pitch = (pitch + dy * 0.25f).coerceIn(-85f, 85f)
@@ -328,7 +332,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    override fun onResume() { super.onResume(); panoramaView?.onResume(); refreshSensor() }\n    override fun onDestroy() { pcmAudioPlayer.close(); super.onDestroy() }
+    override fun onResume() { super.onResume(); panoramaView?.onResume(); refreshSensor() }
+    override fun onDestroy() { pcmAudioPlayer.close(); super.onDestroy() }
     override fun onPause() { panoramaView?.onPause(); sensors.unregisterListener(this); super.onPause() }
     override fun onDestroy() { disconnectHost(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
 
@@ -415,7 +420,9 @@ private fun HomeScreen(
     onVideoSurfaceCreated: (Surface) -> Unit,
     onVideoSurfaceDestroyed: () -> Unit,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
-    onModeChange: (String) -> Unit,\n    audioVolume: Float, audioMuted: Boolean, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,\n    onDrag: (Float, Float) -> Unit
+    onModeChange: (String) -> Unit,
+    audioVolume: Float, audioMuted: Boolean, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,
+    onDrag: (Float, Float) -> Unit
 ) {
     var ip by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
