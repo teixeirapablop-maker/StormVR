@@ -25,6 +25,10 @@ The model is processed locally; camera frames are not uploaded. The model asset 
 
 `HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (18 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral. A debounced thumb-index pinch gesture triggers recenter once per pinch, rather than repeatedly while the fingers remain together.
 
+## Visual and motion calibration
+
+The live rear-camera preview uses `FIT_CENTER` so the complete rotated analysis frame remains visible instead of cropping the edges. This makes the preview a more reliable framing reference for the normalized landmarks used by the controller. The user can tune horizontal range (20–100 degrees) and vertical range (15–75 degrees), invert either axis independently, and restore defaults. These values are persisted in Android preferences and applied by resetting the adaptive filters when a calibration changes. Calibration is deliberately separate from the MediaPipe inference path and adds no per-frame work.
+
 ## Physical camera placement
 
 The camera must have an unobstructed view of the hand. The headset may cover the phone's rear camera depending on the Shinecon tray/opening and phone orientation. Add a camera-view diagnostic before enabling hand control in the headset. If the rear camera cannot see the hand, provide front-camera selection only if the user's physical setup allows it; otherwise retain touch control.
