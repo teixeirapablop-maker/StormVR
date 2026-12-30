@@ -699,6 +699,7 @@ private fun HomeScreen(
     var leftLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("left_y", 0f)) }
     var rightLensX by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_x", 0f)) }
     var rightLensY by remember(opticsPrefs) { mutableFloatStateOf(opticsPrefs.getFloat("right_y", 0f)) }
+    var calibrationPattern by remember { mutableStateOf(false) }
     LaunchedEffect(ipd, lensStrength, leftLensX, leftLensY, rightLensX, rightLensY) {
         opticsPrefs.edit()
             .putFloat("ipd", ipd)
@@ -733,6 +734,7 @@ private fun HomeScreen(
                             setLensStrength(lensStrength)
                             setIpd(ipd)
                             setLensCenters(leftLensX, leftLensY, rightLensX, rightLensY)
+                            setCalibrationPattern(calibrationPattern)
                         }
                     },
                     update = { view ->
@@ -741,6 +743,7 @@ private fun HomeScreen(
                         view.setLensStrength(lensStrength)
                         view.setIpd(ipd)
                         view.setLensCenters(leftLensX, leftLensY, rightLensX, rightLensY)
+                        view.setCalibrationPattern(calibrationPattern)
                     },
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(vertical = 8.dp)
                 )
@@ -764,6 +767,7 @@ private fun HomeScreen(
             }
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onRecenter) { Text("RECENTRALIZAR", color = Color.White) }
+                TextButton(onClick = { calibrationPattern = !calibrationPattern }) { Text(if (calibrationPattern) "VÍDEO" else "GRADE ÓPTICA", color = Color.White) }
                 TextButton(onClick = { onImmersiveChange(false) }) { Text("SAIR DO VR", color = Color.White) }
             }
             Column(
