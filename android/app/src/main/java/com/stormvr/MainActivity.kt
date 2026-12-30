@@ -284,6 +284,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var handPreviewView: PreviewView? = null
     private val handTrackingEngine = HandTrackingEngine()
     private var handTrackingStatus by mutableStateOf("Câmera ainda não iniciada")
+    private var handTrackingLatencyMs by mutableIntStateOf(0)
+    private var handTrackingFps by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -297,7 +299,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive, handTrackingStatus,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive, handTrackingStatus, handTrackingLatencyMs, handTrackingFps,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
@@ -316,7 +318,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         handPreviewView = preview
                         if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             if (handCameraController == null) {
-                                handCameraController = HandTrackingCameraController(this, { status -> runOnUiThread { handTrackingStatus = status } }) { x, y, confidence, timestamp ->
+                                handCameraController = HandTrackingCameraController(
+                                    this,
+                                    { status -> runOnUiThread { handTrackingStatus = status } },
+                                    { x, y, confidence, timestamp ->
                                     val orientation = handTrackingEngine.update(x, y, confidence, timestamp)
                                     if (orientation != null) runOnUiThread {
                                         if (mode == "hand") {
@@ -326,7 +331,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                             sendTracking()
                                         }
                                     }
-                                }
+                                    },
+                                    { ageMs, fps -> runOnUiThread { handTrackingLatencyMs = ageMs.toInt(); handTrackingFps = fps } },
+                                    { gesture -> if (gesture == "pinch") runOnUiThread { if (mode == "hand") recenterTracking() } }
+                                )
                             }
                             handCameraController?.bind(preview, owner)
                         }
@@ -904,7 +912,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String, discoveredIp: String, discoveryStatus: String,
     streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
-    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean, handTrackingStatus: String,
+    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean, handTrackingStatus: String, handTrackingLatencyMs: Int, handTrackingFps: Int,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
@@ -1231,6 +1239,7 @@ private fun HomeScreen(
                     if (mode == "hand") {
                         AndroidView(factory = { context -> PreviewView(context).also { onHandPreviewCreated(it, appContext as LifecycleOwner) } }, modifier = Modifier.fillMaxWidth().height(120.dp))
                         Text("Mostre a palma da mão à câmera traseira. O processamento é local.", color = Color.Gray, fontSize = 11.sp)
+                        Text("Resposta: ${handTrackingLatencyMs} ms • ${handTrackingFps} FPS • pinça para recentralizar", color = Violet, fontSize = 11.sp)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
