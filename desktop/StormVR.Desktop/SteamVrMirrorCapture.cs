@@ -45,15 +45,17 @@ internal static class SteamVrMirrorCapture
             throw new InvalidOperationException("A janela VR View está minimizada ou tem tamanho inválido.");
 
         using var source = new Bitmap(sourceWidth, sourceHeight, PixelFormat.Format32bppArgb);
+        bool printed;
         using (var graphics = Graphics.FromImage(source))
         {
             var hdc = graphics.GetHdc();
-            try
-            {
-                if (!PrintWindow(hwnd, hdc, PwRenderFullContent))
-                    graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, new Size(sourceWidth, sourceHeight));
-            }
+            try { printed = PrintWindow(hwnd, hdc, PwRenderFullContent); }
             finally { graphics.ReleaseHdc(hdc); }
+        }
+        if (!printed)
+        {
+            using var graphics = Graphics.FromImage(source);
+            graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, new Size(sourceWidth, sourceHeight));
         }
 
         var width = Math.Max(2, Math.Min(maxWidth, sourceWidth));
