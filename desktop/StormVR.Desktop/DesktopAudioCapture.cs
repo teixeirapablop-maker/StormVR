@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using NAudio.Wave;
+using NAudio.CoreAudioApi;
 
 namespace StormVR.Desktop;
 
@@ -7,14 +8,21 @@ namespace StormVR.Desktop;
 internal sealed class DesktopAudioCapture : IDisposable
 {
     private readonly WasapiLoopbackCapture _capture;
+    private readonly MMDevice? _selectedDevice;
     private readonly Func<byte[], Task> _send;
     private readonly int _sampleRate;
     private readonly int _channels;
 
-    public DesktopAudioCapture(Func<byte[], Task> send)
+    public DesktopAudioCapture(Func<byte[], Task> send, string? deviceId = null)
     {
         _send = send;
-        _capture = new WasapiLoopbackCapture();
+        if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            _selectedDevice = enumerator.GetDevice(deviceId);
+            _capture = new WasapiLoopbackCapture(_selectedDevice);
+        }
+        else _capture = new WasapiLoopbackCapture();
         _sampleRate = _capture.WaveFormat.SampleRate;
         _channels = Math.Clamp(_capture.WaveFormat.Channels, 1, 2);
         _capture.DataAvailable += OnDataAvailable;
@@ -68,5 +76,6 @@ internal sealed class DesktopAudioCapture : IDisposable
         _capture.DataAvailable -= OnDataAvailable;
         try { _capture.StopRecording(); } catch { }
         _capture.Dispose();
+        _selectedDevice?.Dispose();
     }
 }
