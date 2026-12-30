@@ -94,6 +94,7 @@ public sealed class MainForm : Form
 
                 var buffer = new byte[8192];
                 var paired = false;
+                var jpegSettings = new AdaptiveStreamSettings();
                 while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
                 {
                     using var message = new MemoryStream();
@@ -122,7 +123,6 @@ public sealed class MainForm : Form
                         SetStatus(paired ? "Celular pareado • iniciando transmissão da tela" : "Código incorreto • tentativa recusada");
                         if (paired)
                         {
-                            var jpegSettings = new AdaptiveStreamSettings();
                             var requestedCodecs = root.TryGetProperty("videoCodecs", out var codecs) && codecs.ValueKind == JsonValueKind.Array
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
