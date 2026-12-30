@@ -30,6 +30,7 @@ class HandTrackingCameraController(
     context: Context,
     private val onStatus: (String) -> Unit,
     private val onHandPosition: (x: Float, y: Float, confidence: Float, timestampNanos: Long) -> Unit,
+    private val onHandLost: () -> Unit,
     private val onMetrics: (frameAgeMs: Long, fps: Int) -> Unit,
     private val onGesture: (String) -> Unit
 ) {
@@ -50,6 +51,7 @@ class HandTrackingCameraController(
     private var fpsFrameCount = 0
     private var reportedFps = 0
     private var lastMetricsAtMs = 0L
+    private var handWasTracked = false
 
     private fun status(value: String) {
         if (value != lastStatus) { lastStatus = value; onStatus(value) }
@@ -231,8 +233,8 @@ class HandTrackingCameraController(
             }
             val hand = result.landmarks().firstOrNull()
             if (hand == null || hand.size < 21) {
-                pinchWasActive = false
-                status("Câmera ativa • mão não detectada")
+                markHandLost()
+                status("Mão não detectada • mostre a palma à câmera")
                 return
             }
             val palmPoints = listOf(hand[0], hand[5], hand[9], hand[13], hand[17])
@@ -242,10 +244,11 @@ class HandTrackingCameraController(
             // Reject weak classifications before they can move the virtual viewpoint.
             val confidence = result.handedness().firstOrNull()?.firstOrNull()?.score() ?: 0f
             if (confidence < MIN_HANDEDNESS_SCORE) {
-                pinchWasActive = false
+                markHandLost()
                 status("Mão encontrada • aguardando reconhecimento estável")
                 return
             }
+            handWasTracked = true
             onHandPosition(x, y, confidence, SystemClock.elapsedRealtimeNanos())
 
             val thumb = hand[4]
@@ -264,6 +267,14 @@ class HandTrackingCameraController(
             }
             pinchWasActive = pinchActive
         } finally { releasePendingFrame() }
+    }
+
+    private fun markHandLost() {
+        pinchWasActive = false
+        if (handWasTracked) {
+            handWasTracked = false
+            onHandLost()
+        }
     }
 
     private fun updateFps(nowMs: Long) {
@@ -290,6 +301,7 @@ class HandTrackingCameraController(
     fun stop() {
         cameraProvider?.unbindAll()
         cameraProvider = null
+        markHandLost()
     }
 
     fun close() {
