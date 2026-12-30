@@ -22,6 +22,8 @@ public sealed class MainForm : Form
     private volatile bool _stereoSceneEnabled;
     private readonly object _trackingGate = new();
     private (double X, double Y, double Z, double W) _latestOrientation = (0, 0, 0, 1);
+    private readonly UdpClient _poseBridge = new();
+    private readonly IPEndPoint _poseBridgeEndpoint = new(IPAddress.Loopback, 8766);
     private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly string _code = Random.Shared.Next(100000, 1000000).ToString();
@@ -46,7 +48,7 @@ public sealed class MainForm : Form
         var note = new Label { Text = "A cena 3D gera perspectivas independentes para cada olho e acompanha a orientação recebida do celular. Desative para transmitir a área de trabalho normal. O modo SBS acima é apenas passthrough de conteúdo já estéreo.", AutoSize = false, Width = 660, Height = 70, Location = new Point(32, 385), ForeColor = Color.Gray };
         Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, note]);
         Shown += (_, _) => StartHost();
-        FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); };
+        FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); _poseBridge.Dispose(); };
     }
 
     private async void StartHost()
@@ -187,6 +189,7 @@ public sealed class MainForm : Form
                     {
                         var mode = root.TryGetProperty("mode", out var m) ? m.GetString() : "unknown";
                         lock (_trackingGate) _latestOrientation = (x, y, z, w);
+                        ForwardPoseToSteamVr(x, y, z, w);
                         SetTracking($"Tracking recebido • {mode} • quaternion ({x:F2}, {y:F2}, {z:F2}, {w:F2})");
                     }
                     else if (type == "stream_feedback" && paired)
@@ -381,6 +384,21 @@ public sealed class MainForm : Form
         }
         value = "";
         return false;
+    }
+
+    private void ForwardPoseToSteamVr(double x, double y, double z, double w)
+    {
+        try
+        {
+            Span<byte> packet = stackalloc byte[16];
+            BinaryPrimitives.WriteInt32LittleEndian(packet[0..4], BitConverter.SingleToInt32Bits((float)x));
+            BinaryPrimitives.WriteInt32LittleEndian(packet[4..8], BitConverter.SingleToInt32Bits((float)y));
+            BinaryPrimitives.WriteInt32LittleEndian(packet[8..12], BitConverter.SingleToInt32Bits((float)z));
+            BinaryPrimitives.WriteInt32LittleEndian(packet[12..16], BitConverter.SingleToInt32Bits((float)w));
+            _poseBridge.Send(packet, _poseBridgeEndpoint);
+        }
+        catch (ObjectDisposedException) { }
+        catch (SocketException) { }
     }
 
     private static bool TryReadQuaternion(JsonElement root, out double x, out double y, out double z, out double w)
