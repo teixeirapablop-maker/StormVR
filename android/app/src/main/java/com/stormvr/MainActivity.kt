@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun disconnectHost() {
+        pcmAudioPlayer.stop()
         onVideoSurfaceDestroyed()
         pendingH264.clear()
         paired = false
@@ -333,9 +334,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onResume() { super.onResume(); panoramaView?.onResume(); refreshSensor() }
-    override fun onDestroy() { pcmAudioPlayer.close(); super.onDestroy() }
     override fun onPause() { panoramaView?.onPause(); sensors.unregisterListener(this); super.onPause() }
-    override fun onDestroy() { disconnectHost(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { disconnectHost(); pcmAudioPlayer.close(); http.dispatcher.executorService.shutdown(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (mode != "gyro") return
@@ -575,6 +575,17 @@ private fun HomeScreen(
                         Text("Conecte ao StormVR Desktop para receber a tela.", color = Color.Gray, fontSize = 12.sp)
                     }
                 }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Áudio do PC", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(if (audioMuted) "MUDO" else "${(audioVolume * 100).roundToInt()}%", color = Violet, fontSize = 12.sp)
+                    FilterChip(selected = audioMuted, onClick = { onAudioMuteChange(!audioMuted) }, label = { Text(if (audioMuted) "Ativar som" else "Mudo") })
+                }
+                Slider(value = audioVolume, onValueChange = onAudioVolumeChange, valueRange = 0f..1f, enabled = !audioMuted)
+                Text("Controle de volume da transmissão recebida do Windows.", color = Color.Gray, fontSize = 11.sp)
             }
         }
         Card(
