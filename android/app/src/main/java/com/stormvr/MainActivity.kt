@@ -96,6 +96,32 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val http = OkHttpClient()
     private var socket: WebSocket? = null
     private var paired = false
+    private var reconnectEnabled = false
+    private var reconnectScheduled = false
+    private var reconnectAttempt = 0
+    private var reconnectIp = ""
+    private var reconnectCode = ""
+    private var lastPongAtMs = 0L
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val reconnectRunnable = Runnable {
+        reconnectScheduled = false
+        if (reconnectEnabled && socket == null) openHostSocket()
+    }
+    private val heartbeatRunnable = object : Runnable {
+        override fun run() {
+            val active = socket
+            if (!reconnectEnabled || !paired || active == null) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastPongAtMs > 0L && now - lastPongAtMs > 8500L) {
+                active.close(4000, "Heartbeat timeout")
+                return
+            }
+            active.send(JSONObject().put("version", 1).put("type", "connection_ping")
+                .put("timestampMs", System.currentTimeMillis()).toString())
+            heartbeatHandler.postDelayed(this, 2500L)
+        }
+    }
     private var streamFrame by mutableStateOf<Bitmap?>(null)
     private var streamLeftEye by mutableStateOf<Bitmap?>(null)
     private var streamRightEye by mutableStateOf<Bitmap?>(null)
