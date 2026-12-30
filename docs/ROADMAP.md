@@ -197,10 +197,12 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - A tela imersiva permite ajustar os coeficientes e salvar vários perfis locais nomeados, incluindo o perfil inicial “Shinecon padrão”.
 - Os perfis guardam IPD, intensidade radial, K1/K2, P1/P2 e centros X/Y de cada olho. A seleção restaura os parâmetros; o reset retorna ao perfil padrão.
 - Os valores padrão são pontos de partida genéricos, não medições ópticas certificadas do Shinecon. A calibração visual e o conforto precisam ser validados no headset físico.
-- A correção geométrica avançada está no caminho H.264/OpenGL; o caminho JPEG mantém a correção radial anterior.
+- A correção geométrica radial/tangencial está disponível nos caminhos H.264/OpenGL e JPEG; o JPEG usa uma malha de 40×40 com inversão iterativa para corresponder à direção do shader.
 
 
 ## Paridade de calibração entre codecs (implementado em código)
 - O caminho JPEG usa malha de 40×40 para aplicar o mesmo modelo radial/tangencial K1/K2/P1/P2 e os centros ópticos independentes dos olhos esquerdo e direito.
 - A correção H.264/OpenGL e a correção JPEG usam os mesmos coeficientes e limites de ajuste, reduzindo diferenças de geometria ao alternar codecs.
 - A malha JPEG aumenta o custo de desenho por quadro; desempenho e qualidade de borda precisam ser medidos em aparelhos reais. Não é uma calibração física automática.
+
+- A grade óptica JPEG usa padrão local com grade, círculos e cruz central, processado pela mesma malha de cada olho.
