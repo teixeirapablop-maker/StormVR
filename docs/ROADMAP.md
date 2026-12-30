@@ -32,7 +32,8 @@
 - [x] Basic side-by-side duplicate preview (alpha; not true stereoscopic depth).
 - [x] IPD adjustment control (visual alignment only; requires optical calibration).
 - [x] Immersive fullscreen VR viewer (Android system bars hidden; CI validation pending).
-- [ ] Cinema mode with selectable 360° environments.
+- [x] Selectable immersive backdrop presets (Space, Cinema, Mountains, Aurora; static environment alpha).
+- [ ] Head-tracked 360° environments with panorama assets and horizon stabilization.
 - [ ] True stereoscopic rendering with separate eye views and lens distortion correction.
 - [ ] Spatial audio foundation.
 
