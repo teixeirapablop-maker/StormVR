@@ -184,3 +184,6 @@ Windows can also encode an already-Side-by-Side desktop input as H.264 when the 
 ## Per-eye optical center calibration (alpha)
 
 The Android H.264 OpenGL renderer exposes independent normalized optical-center offsets for the left and right eye. Each eye's radial pre-warp is calculated around its own center, rather than assuming both lens centers sit at the exact midpoint of each viewport. The immersive calibration panel exposes horizontal and vertical offsets for each eye, plus a reset action that restores neutral centers, 64 mm IPD, and the default radial strength. Offsets are bounded to ±0.12 of each eye viewport. This is a user-adjustable alignment aid, not a calibrated lens model: the correct values must be determined visually on the target headset and should be reset if they cause discomfort.
+
+
+Optical calibration values (IPD, radial strength, and the four per-eye center offsets) are now stored locally in Android SharedPreferences under the StormVR Shinecon profile and restored on the next app launch. The reset action writes the neutral defaults through the same persistence path. This is one local profile, not cloud sync or automatic headset identification.
