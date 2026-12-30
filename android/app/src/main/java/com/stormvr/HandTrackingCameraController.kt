@@ -135,7 +135,7 @@ class HandTrackingCameraController(
             val image = BitmapImageBuilder(rotated).build()
             val bitmaps = if (rotated === source) listOf(source) else listOf(source, rotated)
             pendingFrame.getAndSet(PendingFrame(image, bitmaps))?.let(::releaseFrame)
-            landmarker?.detectAsync(image, timestampMs)
+            landmarker?.detectAsync(timestampMs, image)
         } catch (error: Exception) {
             if (rotated != null && rotated !== source && !rotated.isRecycled) rotated.recycle()
             if (source != null && !source.isRecycled) source.recycle()
