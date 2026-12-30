@@ -38,8 +38,9 @@ internal class BinauralSpatializer(private val sampleRate: Int) {
         }
         val targetAzimuth = wrapDegrees(-headYawDegrees) * (PI.toFloat() / 180f)
         var delta = targetAzimuth - smoothedAzimuth
-        while (delta > PI) delta -= 2f * PI.toFloat()
-        while (delta < -PI) delta += 2f * PI.toFloat()
+        val pi = PI.toFloat()
+        while (delta > pi) delta -= 2f * pi
+        while (delta < -pi) delta += 2f * pi
         smoothedAzimuth += delta * 0.18f
 
         val side = sin(smoothedAzimuth).coerceIn(-1f, 1f)
