@@ -80,14 +80,22 @@ private fun LensCorrectedEye(
             val ny = row.toFloat() / mesh
             for (column in 0..mesh) {
                 val nx = column.toFloat() / mesh
-                val dx = nx * 2f - cx
-                val dy = ny * 2f - cy
-                val r2 = dx * dx + dy * dy
-                val radial = 1f + (amount + radial1) * r2 + radial2 * r2 * r2
-                val tx = 2f * tangent1 * dx * dy + tangent2 * (r2 + 2f * dx * dx)
-                val ty = tangent1 * (r2 + 2f * dy * dy) + 2f * tangent2 * dx * dy
-                vertices[index++] = size.width * (0.5f + (dx * radial + tx) * 0.5f)
-                vertices[index++] = size.height * (0.5f + (dy * radial + ty) * 0.5f)
+                val sourceX = nx * 2f - cx
+                val sourceY = ny * 2f - cy
+                // Invert the shader's output-to-source mapping so the bitmap mesh
+                // produces the same pre-warp direction as the H.264 fragment shader.
+                var outputX = sourceX
+                var outputY = sourceY
+                repeat(5) {
+                    val r2 = outputX * outputX + outputY * outputY
+                    val radial = 1f + (amount + radial1) * r2 + radial2 * r2 * r2
+                    val tx = 2f * tangent1 * outputX * outputY + tangent2 * (r2 + 2f * outputX * outputX)
+                    val ty = tangent1 * (r2 + 2f * outputY * outputY) + 2f * tangent2 * outputX * outputY
+                    outputX += sourceX - (outputX * radial + tx)
+                    outputY += sourceY - (outputY * radial + ty)
+                }
+                vertices[index++] = size.width * (0.5f + outputX * 0.5f)
+                vertices[index++] = size.height * (0.5f + outputY * 0.5f)
             }
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
