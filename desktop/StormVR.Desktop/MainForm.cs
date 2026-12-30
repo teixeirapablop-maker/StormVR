@@ -66,12 +66,14 @@ public sealed class MainForm : Form
                 var stream = client.GetStream();
                 var headers = await ReadHttpHeaders(stream, token);
                 if (!TryGetHeader(headers, "GET ", out var requestLine) ||
-                    !requestLine.Contains($" {Route} ", StringComparison.Ordinal))
+                    !requestLine.StartsWith($"{Route} ", StringComparison.Ordinal))
                     return;
 
                 if (!TryGetHeader(headers, "Sec-WebSocket-Key:", out var key) ||
                     !TryGetHeader(headers, "Upgrade:", out var upgrade) ||
                     !upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) ||
+                    !TryGetHeader(headers, "Connection:", out var connection) ||
+                    !connection.Split(',').Any(v => v.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase)) ||
                     !headers.Contains("Sec-WebSocket-Version: 13", StringComparison.OrdinalIgnoreCase))
                     return;
 
