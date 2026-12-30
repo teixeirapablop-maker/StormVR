@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun refreshSensor() {
         sensors.unregisterListener(this)
+        lastSensorTimestamp = 0L
         if (mode == "gyro" && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             val preferred = if (hasRotationVector) Sensor.TYPE_ROTATION_VECTOR else Sensor.TYPE_GYROSCOPE
             sensors.getDefaultSensor(preferred)?.let {
