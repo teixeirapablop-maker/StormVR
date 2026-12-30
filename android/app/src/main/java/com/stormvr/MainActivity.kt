@@ -317,8 +317,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             if (handCameraController == null) {
                                 handCameraController = HandTrackingCameraController(this, { status -> runOnUiThread { handTrackingStatus = status } }) { x, y, confidence, timestamp ->
-                                    val orientation = handTrackingEngine.update(x, y, confidence, timestamp) ?: return@HandTrackingCameraController
-                                    runOnUiThread {
+                                    val orientation = handTrackingEngine.update(x, y, confidence, timestamp)
+                                    if (orientation != null) runOnUiThread {
                                         if (mode == "hand") {
                                             yaw = wrapDegrees(orientation.yaw)
                                             pitch = orientation.pitch.coerceIn(-85f, 85f)
