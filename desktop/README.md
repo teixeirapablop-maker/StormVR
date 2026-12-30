@@ -41,3 +41,8 @@ The Windows CI packaging workflow downloads a pinned BtbN LGPL shared FFmpeg bui
 - Tracking currently sends an approximate yaw/pitch quaternion; it is not full 6DoF tracking or a calibrated sensor-fusion solution.
 - H.264 is integrated experimentally; end-to-end runtime behavior still requires physical testing.
 - Adaptive bitrate, stereoscopic depth, lens correction, spatial audio, and USB transport are not implemented yet.
+
+
+## Procedural stereo test mode
+
+Enable **“Gerar cena de teste 3D estéreo real”** in the desktop host before pairing. The host renders a simple 3D scene from two separate virtual camera positions and streams the views as JPEG Side-by-Side. The camera orientation follows the latest phone tracking quaternion. Disable this option to return to desktop capture. The separate SBS passthrough checkbox remains for content that is already stereoscopic. This mode validates stereo separation and head-orientation transport; it is not a general-purpose OpenXR driver or 2D-to-3D converter.
