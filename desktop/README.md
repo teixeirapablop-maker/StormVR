@@ -20,10 +20,23 @@ The host listens on TCP port **8765** and WebSocket path **/stormvr/**. The curr
 
 If Windows Firewall did not show a prompt, create an inbound rule for the StormVR executable on TCP 8765, limited to Private profile. Do not expose this port to public networks or the internet.
 
+## H.264 preview (experimental)
+
+The Android client advertises H.264 and JPEG support. The Windows host prefers H.264 when a compatible FFmpeg executable is available beside `StormVR.exe` or on `PATH`; otherwise it automatically falls back to JPEG.
+
+The H.264 path uses FFmpeg's Windows Media Foundation encoder (`h264_mf`) and sends Annex-B access units in SVF1 frames. The Android app decodes them with `MediaCodec` directly to a `SurfaceView`. The encoder expects an FFmpeg build that includes the `h264_mf` encoder and the `h264_metadata` / `dump_extra` bitstream filters. Verify availability with:
+
+```powershell
+ffmpeg -hide_banner -encoders | findstr h264_mf
+ffmpeg -hide_banner -bsfs | findstr h264_metadata
+```
+
+StormVR does not bundle FFmpeg yet. Use a Windows FFmpeg build whose license and redistribution terms you have checked. H.264 runtime behavior still requires testing on the actual PC and Android phone; CI only validates compilation.
+
 ## Current limitations
 
 - Pairing and preview transport are alpha and still require a real phone-to-PC runtime test.
-- Preview uses JPEG binary WebSocket frames (up to 960 px wide, target 8 FPS); it is a proof of transport, not a low-latency streaming codec.
+- JPEG fallback remains available (up to 960 px wide, target 12 FPS).
 - Desktop capture currently targets the primary display.
 - Tracking currently sends an approximate yaw/pitch quaternion; it is not full 6DoF tracking or a calibrated sensor-fusion solution.
 - H.264 encoding/decoding, adaptive bitrate, stereoscopic rendering, lens correction, spatial audio, and USB transport are not implemented yet.
