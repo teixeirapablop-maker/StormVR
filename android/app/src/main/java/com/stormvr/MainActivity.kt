@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var streamFps by mutableFloatStateOf(0f)
     private var lastFrameAtMs = 0L
     private var lastFeedbackAtMs = 0L
-    private var h264Decoder: H264SurfaceDecoder? = null
+    private val pcmAudioPlayer = PcmAudioPlayer()\n    private var h264Decoder: H264SurfaceDecoder? = null
     private var h264Surface: Surface? = null
     private var streamWidth = 640
     private var streamHeight = 360
@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 if (bytes.size > 1500016) return
                 val packet = bytes.toByteArray()
                 // SVF1 header is 16 bytes. Raw JPEG remains accepted for older desktop builds.
-                val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
+                if (packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 65.toByte() && packet[3] == 49.toByte()) {\n                    pcmAudioPlayer.accept(packet)\n                    return\n                }\n                val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
                 val codec = if (framed) packet[4].toInt() and 0xff else 1
                 val offset = if (framed) 16 else 0
                 if (codec == 2) {
