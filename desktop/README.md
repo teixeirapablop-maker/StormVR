@@ -86,3 +86,14 @@ The desktop host listens for the exact UDP discovery marker `STORMVR_DISCOVER_V1
 ## Connection quality and adaptive streaming (alpha)
 
 After pairing, the Android client echoes the monotonic timestamp in each heartbeat pong and calculates smoothed round-trip time (RTT) and jitter locally. It periodically reports those measurements with received FPS. The Windows host uses the combined signals to choose conservative JPEG quality/resolution/frame-rate profiles; the H.264 path keeps its negotiated resolution and encoder bitrate but adapts capture cadence. The desktop status line reports the latest client FPS, RTT, jitter, and selected quality tier. RTT is a round-trip control-message measurement, not one-way video latency or measured glass-to-glass delay. Thresholds are initial heuristics and must be tuned using the target phone, Wi-Fi router, and USB tethering link.
+
+
+## Adaptive H.264 bitrate and resolution
+
+The Android client reports observed incoming SVF1 video throughput over a rolling feedback interval, alongside receive FPS, heartbeat RTT, and jitter. The throughput value is the rate of video bytes actually delivered to the app; it is not a speed test and does not reveal unused network capacity. The Windows host uses its feedback-driven quality tier to restart the FFmpeg H.264 encoder at a frame boundary with a matching resolution/bitrate profile:
+
+- Low: 320 px wide, approximately 450 kbps, 160 ms capture interval.
+- Medium: 480 px wide, approximately 900 kbps, 110 ms capture interval.
+- High: up to 640 px wide, approximately 1600 kbps, 83 ms capture interval.
+
+Each encoder restart announces updated dimensions and bitrate in `stream_info`; Android recreates MediaCodec when dimensions change. Expect a short interruption while the new encoder emits its first keyframe. This remains alpha behavior and requires physical Wi-Fi/USB testing; it is not yet a measured available-bandwidth controller.
