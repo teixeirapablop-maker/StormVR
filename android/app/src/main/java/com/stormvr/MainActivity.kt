@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames, isImmersive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, isImmersive,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
 @Composable
 private fun HomeScreen(
-    hasGyro: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
+    hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
     streamFrame: Bitmap?, receivedFrames: Int, immersive: Boolean,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
