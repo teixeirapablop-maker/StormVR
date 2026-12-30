@@ -108,7 +108,9 @@ SOCKET WaitForClient() {
         closesocket(server);
         return INVALID_SOCKET;
     }
-    return accept(server, nullptr, nullptr);
+    SOCKET client = accept(server, nullptr, nullptr);
+    closesocket(server);
+    return client;
 }
 }
 
