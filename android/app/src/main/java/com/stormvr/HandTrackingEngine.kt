@@ -13,8 +13,8 @@ import kotlin.math.min
  * suppresses jitter while keeping fast hand movements responsive.
  */
 class HandTrackingEngine(
-    private val horizontalRangeDegrees: Float = 58f,
-    private val verticalRangeDegrees: Float = 42f,
+    private var horizontalRangeDegrees: Float = 58f,
+    private var verticalRangeDegrees: Float = 42f,
     private val deadZone: Float = 0.018f,
     private val predictionSeconds: Float = 0.025f,
     private val minimumConfidence: Float = 0.55f
@@ -79,6 +79,20 @@ class HandTrackingEngine(
     private var lastY = 0f
     private var lastTimestamp = 0L
     private var hasSample = false
+    private var invertHorizontal = false
+    private var invertVertical = false
+
+    @Synchronized
+    fun configure(horizontalDegrees: Float, verticalDegrees: Float, invertX: Boolean, invertY: Boolean) {
+        horizontalRangeDegrees = horizontalDegrees.coerceIn(20f, 100f)
+        verticalRangeDegrees = verticalDegrees.coerceIn(15f, 75f)
+        invertHorizontal = invertX
+        invertVertical = invertY
+        xFilter.reset()
+        yFilter.reset()
+        hasSample = false
+        lastTimestamp = 0L
+    }
 
     @Synchronized
     fun update(x: Float, y: Float, confidence: Float, timestampNanos: Long): Orientation? {
@@ -133,6 +147,8 @@ class HandTrackingEngine(
     private fun orientationFor(x: Float, y: Float): Orientation {
         var dx = x - neutralX
         var dy = y - neutralY
+        if (invertHorizontal) dx = -dx
+        if (invertVertical) dy = -dy
         if (abs(dx) < deadZone) dx = 0f
         if (abs(dy) < deadZone) dy = 0f
         val yaw = ((dx / 0.5f) * horizontalRangeDegrees).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees)
