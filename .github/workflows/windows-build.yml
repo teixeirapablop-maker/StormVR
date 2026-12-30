@@ -1,17 +1,90 @@
-name: Windows validation
+name: Windows validation and packaging
 on:
   push:
-    paths: ["desktop/**", ".github/workflows/windows-build.yml"]
+    paths: ["desktop/**", "installer/**", ".github/workflows/windows-build.yml"]
   pull_request:
-    paths: ["desktop/**", ".github/workflows/windows-build.yml"]
+    paths: ["desktop/**", "installer/**", ".github/workflows/windows-build.yml"]
   workflow_dispatch:
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - name: Build Windows desktop host
-        run: dotnet build desktop/StormVR.Desktop/StormVR.Desktop.csproj -c Release
+
+      - name: Publish self-contained Windows app
+        shell: pwsh
+        run: |
+          dotnet publish desktop/StormVR.Desktop/StormVR.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
+
+      - name: Download and bundle LGPL FFmpeg runtime
+        shell: pwsh
+        run: |
+          $tag = "autobuild-2026-12-29-12-42"
+          $archiveName = "ffmpeg-N-131092-gd54a7f7220-win64-lgpl-shared.zip"
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$tag/$archiveName"
+          $archive = Join-Path $env:RUNNER_TEMP $archiveName
+          $extract = Join-Path $env:RUNNER_TEMP "stormvr-ffmpeg"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $ffmpeg = Get-ChildItem -Path $extract -Filter "ffmpeg.exe" -File -Recurse | Select-Object -First 1
+          if (-not $ffmpeg) { throw "ffmpeg.exe not found in the LGPL runtime archive" }
+          $destination = Join-Path (Resolve-Path "artifacts/publish").Path "ffmpeg"
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item -Path (Join-Path $ffmpeg.Directory.FullName "*") -Destination $destination -Recurse -Force
+          $encoderList = (& (Join-Path $destination "ffmpeg.exe") -hide_banner -encoders 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $encoderList -notmatch "h264_mf") { throw "Bundled FFmpeg does not expose h264_mf" }
+          $filterList = (& (Join-Path $destination "ffmpeg.exe") -hide_banner -bsfs 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $filterList -notmatch "h264_metadata" -or $filterList -notmatch "dump_extra") { throw "Bundled FFmpeg is missing required H.264 bitstream filters" }
+          $notice = @"
+          StormVR third-party component notice
+
+          FFmpeg Windows x64 LGPL shared build:
+          Build: N-131092-gd54a7f7220
+          Release: https://github.com/BtbN/FFmpeg-Builds/releases/tag/$tag
+          Binary archive: $url
+          FFmpeg project: https://ffmpeg.org/
+          FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/n7.1
+
+          This package uses the LGPL shared variant. The FFmpeg binary and its accompanying DLLs are third-party components and are not part of StormVR's proprietary application code. See the upstream FFmpeg license and the build provider's license notices for the applicable terms.
+          "@
+          Set-Content -Path (Join-Path $destination "THIRD-PARTY-NOTICE.txt") -Value $notice -Encoding UTF8
+
+      - name: Build portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/StormVR-Desktop-Portable.zip -CompressionLevel Optimal
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+
+      - name: Compile StormVR installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path $env:ProgramFiles "(x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { $compiler = Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found" }
+          New-Item -ItemType Directory -Force -Path artifacts/installer | Out-Null
+          & $compiler installer/StormVR.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StormVR-Desktop-Portable
+          path: artifacts/StormVR-Desktop-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StormVR-Windows-Setup
+          path: artifacts/installer/StormVR-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
