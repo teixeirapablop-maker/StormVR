@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.20)
+project(StormVROpenVRDriver LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF)
+
+set(OPENVR_COMMIT "89a78f2224fae83a99334ee87609be92daed17f1")
+set(OPENVR_HEADER "${CMAKE_CURRENT_BINARY_DIR}/openvr_driver.h")
+file(DOWNLOAD
+  "https://raw.githubusercontent.com/ValveSoftware/openvr/${OPENVR_COMMIT}/headers/openvr_driver.h"
+  "${OPENVR_HEADER}"
+  TLS_VERIFY ON
+  STATUS OPENVR_DOWNLOAD_STATUS)
+list(GET OPENVR_DOWNLOAD_STATUS 0 OPENVR_DOWNLOAD_CODE)
+if(NOT OPENVR_DOWNLOAD_CODE EQUAL 0)
+  message(FATAL_ERROR "Could not download pinned OpenVR driver header: ${OPENVR_DOWNLOAD_STATUS}")
+endif()
+
+add_library(driver_stormvr SHARED src/stormvr_driver.cpp)
+target_include_directories(driver_stormvr PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(driver_stormvr PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(driver_stormvr PRIVATE ws2_32)
+set_target_properties(driver_stormvr PROPERTIES
+  OUTPUT_NAME "driver_stormvr"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/bin/win64"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/bin/win64")
+
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/resources")
+configure_file(resources/driver.vrdrivermanifest "${CMAKE_BINARY_DIR}/stormvr/driver.vrdrivermanifest" COPYONLY)
+configure_file(resources/default.vrsettings "${CMAKE_BINARY_DIR}/stormvr/resources/default.vrsettings" COPYONLY)
