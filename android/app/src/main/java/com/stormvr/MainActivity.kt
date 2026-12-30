@@ -203,7 +203,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 // SVF1 header is 16 bytes. Raw JPEG remains accepted for older desktop builds.
                 if (packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 65.toByte() && packet[3] == 49.toByte()) {
                     pcmAudioPlayer.accept(packet)
-                    return\n                }\n                val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
+                    return
+                }
+                val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
                 val codec = if (framed) packet[4].toInt() and 0xff else 1
                 val offset = if (framed) 16 else 0
                 if (codec == 2) {
