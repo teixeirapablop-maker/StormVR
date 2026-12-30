@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -119,7 +120,10 @@ public sealed class MainForm : Form
                         await Send(socket, new { version = 1, type = paired ? "pair_approved" : "pair_rejected" }, token);
                         SetStatus(paired ? "Celular pareado • iniciando transmissão da tela" : "Código incorreto • tentativa recusada");
                         if (paired)
+                        {
+                            await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
                             _ = StreamDesktop(socket, token);
+                        }
                     }
                     else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
                     {
@@ -149,14 +153,20 @@ public sealed class MainForm : Form
         {
             try
             {
-                var frame = CaptureDesktopJpeg(960, 55L);
-                if (frame.Length > 1500000)
+                var jpeg = CaptureDesktopJpeg(960, 58L);
+                if (jpeg.Length > 1500000)
                 {
                     await Task.Delay(250, token);
                     continue;
                 }
-                await socket.SendAsync(new ArraySegment<byte>(frame), WebSocketMessageType.Binary, true, token);
-                await Task.Delay(125, token);
+                // SVF1: magic[4], codec[1], flags[1], reserved[2], timestampMs[8], payload.
+                var packet = new byte[16 + jpeg.Length];
+                packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
+                packet[4] = 1; // JPEG; codec 2 is reserved for H.264.
+                BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                Buffer.BlockCopy(jpeg, 0, packet, 16, jpeg.Length);
+                await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                await Task.Delay(83, token);
             }
             catch (OperationCanceledException) { return; }
             catch (WebSocketException) { return; }
