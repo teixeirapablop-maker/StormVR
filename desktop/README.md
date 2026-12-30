@@ -104,3 +104,8 @@ Each encoder restart announces updated dimensions and bitrate in `stream_info`; 
 ### H.264 Side-by-Side passthrough
 
 When the source desktop is already displaying Side-by-Side stereo content, enable the SBS input option. If the Android client advertises H.264 and the H.264 encoder is available, the host now encodes that existing SBS frame as H.264 and announces `layout: side_by_side`. Android decodes once and crops the two eye viewports in its OpenGL renderer. If H.264 startup or adaptive restart fails, the host falls back to JPEG while preserving the SBS layout. This does not generate depth from a mono desktop image. The stereo test scene and direct SteamVR compositor path continue to use their dedicated JPEG pipelines.
+
+
+### Shinecon optical alignment controls
+
+In the Android immersive viewer, the lens calibration panel now provides separate horizontal and vertical center offsets for the left and right eye. Adjust one eye at a time while viewing a centered calibration grid or high-contrast target; use small changes and stop if eye strain or discomfort occurs. The reset control restores neutral optical centers, 64 mm IPD, and 12% radial strength. These values are session-local and are not yet saved per headset; the correct calibration has to be verified on the actual Shinecon optics.
