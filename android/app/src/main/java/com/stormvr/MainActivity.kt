@@ -11,6 +11,8 @@ import android.hardware.SensorManager
 import android.os.Bundle
 import android.view.View
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -57,6 +59,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var streamCodec by mutableStateOf("JPEG")
     private var streamFps by mutableFloatStateOf(0f)
     private var lastFrameAtMs = 0L
+    private var h264Decoder: H264SurfaceDecoder? = null
+    private var h264Surface: Surface? = null
+    private var streamWidth = 640
+    private var streamHeight = 360
+    private val pendingH264 = ArrayDeque<ByteArray>()
     private var hasGyro by mutableStateOf(false)
     private var mode by mutableStateOf("gyro")
     private var yaw by mutableFloatStateOf(0f)
@@ -83,6 +90,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, streamCodec, streamFps, immersiveActive,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
+                    onVideoSurfaceCreated = ::onVideoSurfaceCreated,
+                    onVideoSurfaceDestroyed = ::onVideoSurfaceDestroyed,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
                     onImmersiveChange = ::setImmersiveMode,
@@ -137,7 +146,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         "pair_rejected" -> { paired = false; connection = "Código incorreto ou pareamento recusado" }
                         "host_announcement" -> connection = "Host encontrado • enviando pareamento"
                         "stream_info" -> {
-                            streamCodec = JSONObject(text).optString("codec", "desconhecido").uppercase()
+                            val info = JSONObject(text)
+                            streamCodec = info.optString("codec", "jpeg").uppercase()
+                            streamWidth = info.optInt("width", 640).coerceIn(160, 1920)
+                            streamHeight = info.optInt("height", 360).coerceIn(90, 1080)
                             connection = "Conectado • vídeo $streamCodec"
                         }
                     }
@@ -149,8 +161,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 // SVF1 header is 16 bytes. Raw JPEG remains accepted for older desktop builds.
                 val framed = packet.size >= 16 && packet[0] == 83.toByte() && packet[1] == 86.toByte() && packet[2] == 70.toByte() && packet[3] == 49.toByte()
                 val codec = if (framed) packet[4].toInt() and 0xff else 1
-                if (codec != 1) return // H.264 decoder is the next media milestone.
                 val offset = if (framed) 16 else 0
+                if (codec == 2) {
+                    val accessUnit = packet.copyOfRange(offset, packet.size)
+                    handleH264AccessUnit(accessUnit)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    runOnUiThread {
+                        receivedFrames += 1
+                        if (lastFrameAtMs > 0L) {
+                            val delta = now - lastFrameAtMs
+                            if (delta > 0L) streamFps = 1000f / delta.toFloat()
+                        }
+                        lastFrameAtMs = now
+                        streamCodec = "H264"
+                    }
+                    return
+                }
+                if (codec != 1) return
                 val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset) ?: return
                 val now = android.os.SystemClock.elapsedRealtime()
                 runOnUiThread {
@@ -173,7 +200,39 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         })
     }
 
+    @Synchronized
+    private fun handleH264AccessUnit(accessUnit: ByteArray) {
+        val decoder = h264Decoder
+        if (decoder != null) {
+            runCatching { decoder.decode(accessUnit) }
+                .onFailure { runOnUiThread { connection = "Erro no decoder H.264: ${it.message}" } }
+        } else {
+            if (pendingH264.size >= 8) pendingH264.removeFirst()
+            pendingH264.addLast(accessUnit)
+        }
+    }
+
+    @Synchronized
+    private fun onVideoSurfaceCreated(surface: Surface) {
+        h264Surface = surface
+        h264Decoder?.close()
+        h264Decoder = H264SurfaceDecoder(surface, streamWidth, streamHeight)
+        while (pendingH264.isNotEmpty()) {
+            val packet = pendingH264.removeFirst()
+            runCatching { h264Decoder?.decode(packet) }
+        }
+    }
+
+    @Synchronized
+    private fun onVideoSurfaceDestroyed() {
+        h264Decoder?.close()
+        h264Decoder = null
+        h264Surface = null
+    }
+
     private fun disconnectHost() {
+        onVideoSurfaceDestroyed()
+        pendingH264.clear()
         paired = false
         streamFrame = null
         receivedFrames = 0
@@ -276,6 +335,8 @@ private fun HomeScreen(
     streamFrame: Bitmap?, receivedFrames: Int, streamCodec: String, streamFps: Float, immersive: Boolean,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
+    onVideoSurfaceCreated: (Surface) -> Unit,
+    onVideoSurfaceDestroyed: () -> Unit,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
 ) {
@@ -299,7 +360,20 @@ private fun HomeScreen(
                 update = { view -> view.setEnvironment(environment); view.setHeadOrientation(yaw, pitch) },
                 modifier = Modifier.fillMaxSize()
             )
-            if (streamFrame != null) {
+            if (streamCodec == "H264") {
+                AndroidView(
+                    factory = { context ->
+                        SurfaceView(context).apply {
+                            holder.addCallback(object : SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: SurfaceHolder) { onVideoSurfaceCreated(holder.surface) }
+                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { }
+                                override fun surfaceDestroyed(holder: SurfaceHolder) { onVideoSurfaceDestroyed() }
+                            })
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(vertical = 8.dp)
+                )
+            } else if (streamFrame != null) {
                 Row(
                     Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(horizontal = ((ipd - 48f) / 24f * 18f).dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -356,7 +430,21 @@ private fun HomeScreen(
                         FilterChip(selected = environment == scene, onClick = { environment = scene }, label = { Text(scene, fontSize = 10.sp) })
                     }
                 }
-                if (streamFrame != null) {
+                if (streamCodec == "H264") {
+                    AndroidView(
+                        factory = { context ->
+                            SurfaceView(context).apply {
+                                holder.addCallback(object : SurfaceHolder.Callback {
+                                    override fun surfaceCreated(holder: SurfaceHolder) { onVideoSurfaceCreated(holder.surface) }
+                                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { }
+                                    override fun surfaceDestroyed(holder: SurfaceHolder) { onVideoSurfaceDestroyed() }
+                                })
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(190.dp)
+                    )
+                    Text("$receivedFrames quadros • ${streamFps.roundToInt()} FPS • H.264", color = Color.Gray, fontSize = 10.sp)
+                } else if (streamFrame != null) {
                     if (viewMode == "vr") {
                         Row(
                             Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = ((ipd - 48f) / 24f * 8f).dp, vertical = 8.dp),
