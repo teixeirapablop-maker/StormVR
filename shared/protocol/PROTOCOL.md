@@ -73,6 +73,16 @@ USB connectivity reuses the exact same WebSocket endpoint and message protocol a
 
 This is USB networking (RNDIS), not USB serial and not ADB port forwarding. The app cannot silently enable Android tethering. Adapter names vary by phone and Windows driver; an adapter not identified by its name/description may appear under “OUTRAS REDES”. If USB tethering is unavailable, use the displayed Wi-Fi address. USB/RNDIS discovery and end-to-end pairing still require physical validation on the target phone and Windows machine.
 
+## Automatic host discovery (alpha)
+
+Android can broadcast the UTF-8 datagram `STORMVR_DISCOVER_V1` to IPv4 broadcast addresses on active interfaces and to `255.255.255.255`, UDP port `8764`. Windows listens on UDP port `8764`, checks the request marker, selects the local IPv4 address on the same subnet as the sender, and replies directly to the sender with UTF-8 JSON:
+
+```json
+{ "version": 1, "type": "discovery_response", "hostIp": "192.168.0.20", "port": 8765, "hostName": "PC-NAME" }
+```
+
+The Android app displays the discovered address and lets the user copy it into the existing IP field; six-digit pairing remains a separate explicit step. The response contains no pairing code and does not create a session. Discovery is local-subnet broadcast only; routers, guest Wi-Fi isolation, Windows Firewall, VPNs, and some USB tethering implementations may block broadcast. Manual IP entry remains the fallback. The WebSocket connection still uses TCP port `8765` and the existing authentication/pairing flow.
+
 ## USB and media
 
 USB will use the same logical message contract through a separate transport adapter. Video transport and codec negotiation will be designed separately after latency and device compatibility testing.
