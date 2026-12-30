@@ -25,6 +25,10 @@ The model is processed locally; camera frames are not uploaded. The model asset 
 
 `HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (18 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral. A debounced thumb-index pinch gesture triggers recenter once per pinch, rather than repeatedly while the fingers remain together.
 
+## Response profiles
+
+The hand controller exposes three One Euro filter profiles: Smooth (2.0 Hz minimum cutoff, 0.12 speed coefficient), Balanced (3.0 Hz, 0.22), and Fast (4.5 Hz, 0.35). Higher cutoff and speed coefficient reduce filtering lag during quick movement; Smooth prioritizes jitter suppression. Changing profile resets filter history so old samples do not blend into the new tuning. The selected profile is stored with the other hand calibration settings. These are tuning presets, not guaranteed latency values; actual performance depends on the phone camera, thermal state, and MediaPipe delegate.
+
 ## Visual and motion calibration
 
 The live rear-camera preview uses `FIT_CENTER` so the complete rotated analysis frame remains visible instead of cropping the edges. This makes the preview a more reliable framing reference for the normalized landmarks used by the controller. The user can tune horizontal range (20–100 degrees) and vertical range (15–75 degrees), invert either axis independently, and restore defaults. These values are persisted in Android preferences and applied by resetting the adaptive filters when a calibration changes. Calibration is deliberately separate from the MediaPipe inference path and adds no per-frame work.
