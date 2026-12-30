@@ -92,7 +92,7 @@ private fun createOpticalCalibrationBitmap(): Bitmap {
 @Composable
 private fun LensCorrectedEye(
     bitmap: Bitmap, strength: Float, k1: Float, k2: Float, p1: Float, p2: Float,
-    centerX: Float, centerY: Float, modifier: Modifier = Modifier
+    centerX: Float, centerY: Float, frameToken: Int = 0, modifier: Modifier = Modifier
 ) {
     val amount = strength.coerceIn(0f, 0.35f)
     val radial1 = k1.coerceIn(-0.35f, 0.35f)
@@ -102,6 +102,7 @@ private fun LensCorrectedEye(
     val cx = (0.5f + centerX.coerceIn(-0.12f, 0.12f)) * 2f
     val cy = (0.5f + centerY.coerceIn(-0.12f, 0.12f)) * 2f
     val latestBitmap = rememberUpdatedState(bitmap)
+    val latestFrameToken = rememberUpdatedState(frameToken)
     val cachedModifier = remember(amount, radial1, radial2, tangent1, tangent2, cx, cy, modifier) {
         modifier.drawWithCache {
         val mesh = 40
@@ -129,6 +130,7 @@ private fun LensCorrectedEye(
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         onDrawBehind {
+            latestFrameToken.value // Invalidate drawing when a reused eye buffer receives a new frame.
             drawContext.canvas.nativeCanvas.apply {
                 save()
                 clipRect(0f, 0f, size.width, size.height)
@@ -892,8 +894,8 @@ private fun HomeScreen(
                 ) {
                     val leftSource = if (calibrationPattern) opticalCalibrationBitmap else if (streamLayout == "side_by_side") streamLeftEye else streamFrame
                     val rightSource = if (calibrationPattern) opticalCalibrationBitmap else if (streamLayout == "side_by_side") streamRightEye else streamFrame
-                    if (leftSource != null) LensCorrectedEye(leftSource, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, Modifier.weight(1f).fillMaxHeight())
-                    if (rightSource != null) LensCorrectedEye(rightSource, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, Modifier.weight(1f).fillMaxHeight())
+                    if (leftSource != null) LensCorrectedEye(leftSource, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, receivedFrames, Modifier.weight(1f).fillMaxHeight())
+                    if (rightSource != null) LensCorrectedEye(rightSource, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, receivedFrames, Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1018,8 +1020,8 @@ private fun HomeScreen(
                             Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = ((ipd - 48f) / 24f * 8f).dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            LensCorrectedEye(if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, Modifier.weight(1f).height(190.dp))
-                            LensCorrectedEye(if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, Modifier.weight(1f).height(190.dp))
+                            LensCorrectedEye(if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, leftLensX, leftLensY, receivedFrames, Modifier.weight(1f).height(190.dp))
+                            LensCorrectedEye(if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame, lensStrength, radialK1, radialK2, tangentialP1, tangentialP2, rightLensX, rightLensY, receivedFrames, Modifier.weight(1f).height(190.dp))
                         }
                     } else {
                         Image(
