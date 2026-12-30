@@ -61,7 +61,7 @@ internal class H264SurfaceDecoder(
         while (true) {
             val outputIndex = decoder.dequeueOutputBuffer(info, 0)
             if (outputIndex < 0) break
-            val renderAtNs = MediaTimeline.toElapsedRealtimeNanos(info.presentationTimeUs / 1_000L)
+            val renderAtNs = info.presentationTimeUs * 1_000L + MediaTimeline.TARGET_BUFFER_MS * 1_000_000L
             decoder.releaseOutputBuffer(outputIndex, renderAtNs)
         }
     }
