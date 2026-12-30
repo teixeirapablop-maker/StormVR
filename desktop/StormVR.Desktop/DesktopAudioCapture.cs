@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using NAudio.Wave;
 using NAudio.CoreAudioApi;
+using System.Threading.Channels;
 
 namespace StormVR.Desktop;
 
@@ -12,6 +13,9 @@ internal sealed class DesktopAudioCapture : IDisposable
     private readonly Func<byte[], Task> _send;
     private readonly int _sampleRate;
     private readonly int _channels;
+    private readonly Channel<byte[]> _packets = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(8) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true });
+    private readonly CancellationTokenSource _sendCancellation = new();
+    private readonly Task _sendWorker;
 
     public DesktopAudioCapture(Func<byte[], Task> send, string? deviceId = null)
     {
@@ -26,6 +30,7 @@ internal sealed class DesktopAudioCapture : IDisposable
         _sampleRate = _capture.WaveFormat.SampleRate;
         _channels = Math.Clamp(_capture.WaveFormat.Channels, 1, 2);
         _capture.DataAvailable += OnDataAvailable;
+        _sendWorker = Task.Run(SendLoop);
         _capture.StartRecording();
     }
 
@@ -68,14 +73,28 @@ internal sealed class DesktopAudioCapture : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(8, 4), _channels);
         BinaryPrimitives.WriteInt64LittleEndian(packet.AsSpan(12, 8), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         Buffer.BlockCopy(pcm, 0, packet, 20, outputOffset);
-        _ = _send(packet);
+        _packets.Writer.TryWrite(packet);
+    }
+
+    private async Task SendLoop()
+    {
+        try
+        {
+            await foreach (var packet in _packets.Reader.ReadAllAsync(_sendCancellation.Token))
+                await _send(packet);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { }
     }
 
     public void Dispose()
     {
         _capture.DataAvailable -= OnDataAvailable;
+        _packets.Writer.TryComplete();
+        _sendCancellation.Cancel();
         try { _capture.StopRecording(); } catch { }
         _capture.Dispose();
         _selectedDevice?.Dispose();
+        _sendCancellation.Dispose();
     }
 }
