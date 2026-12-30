@@ -14,8 +14,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.Surface
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -185,7 +183,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamFps, immersiveActive,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive,
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
@@ -380,7 +378,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             streamCodec = message.optString("codec", "jpeg").uppercase()
                             streamWidth = message.optInt("width", 640).coerceIn(160, 1920)
                             streamHeight = message.optInt("height", 360).coerceIn(90, 1080)
-                            streamLayout = if (streamCodec == "JPEG" && message.optString("layout", "mono") == "side_by_side") "side_by_side" else "mono"
+                            streamLayout = if (message.optString("layout", "mono") == "side_by_side") "side_by_side" else "mono"
                             if (streamCodec == "H264" && (previousWidth != streamWidth || previousHeight != streamHeight) && h264Surface != null) {
                                 onVideoSurfaceCreated(h264Surface!!)
                             }
@@ -679,7 +677,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String, discoveredIp: String, discoveryStatus: String,
     streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
-    receivedFrames: Int, streamCodec: String, streamFps: Float, immersive: Boolean,
+    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
@@ -713,13 +711,16 @@ private fun HomeScreen(
             if (streamCodec == "H264") {
                 AndroidView(
                     factory = { context ->
-                        SurfaceView(context).apply {
-                            holder.addCallback(object : SurfaceHolder.Callback {
-                                override fun surfaceCreated(holder: SurfaceHolder) { onVideoSurfaceCreated(holder.surface) }
-                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { }
-                                override fun surfaceDestroyed(holder: SurfaceHolder) { onVideoSurfaceDestroyed() }
-                            })
+                        StereoH264View(context, streamWidth, streamHeight, onVideoSurfaceCreated, onVideoSurfaceDestroyed).apply {
+                            setLayout(streamLayout == "side_by_side")
+                            setLensStrength(lensStrength)
+                            setIpd(ipd)
                         }
+                    },
+                    update = { view ->
+                        view.setLayout(streamLayout == "side_by_side")
+                        view.setLensStrength(lensStrength)
+                        view.setIpd(ipd)
                     },
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(vertical = 8.dp)
                 )
@@ -795,13 +796,16 @@ private fun HomeScreen(
                 if (streamCodec == "H264") {
                     AndroidView(
                         factory = { context ->
-                            SurfaceView(context).apply {
-                                holder.addCallback(object : SurfaceHolder.Callback {
-                                    override fun surfaceCreated(holder: SurfaceHolder) { onVideoSurfaceCreated(holder.surface) }
-                                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { }
-                                    override fun surfaceDestroyed(holder: SurfaceHolder) { onVideoSurfaceDestroyed() }
-                                })
+                            StereoH264View(context, streamWidth, streamHeight, onVideoSurfaceCreated, onVideoSurfaceDestroyed).apply {
+                                setLayout(streamLayout == "side_by_side")
+                                setLensStrength(lensStrength)
+                                setIpd(ipd)
                             }
+                        },
+                        update = { view ->
+                            view.setLayout(streamLayout == "side_by_side")
+                            view.setLensStrength(lensStrength)
+                            view.setIpd(ipd)
                         },
                         modifier = Modifier.fillMaxWidth().height(190.dp)
                     )
