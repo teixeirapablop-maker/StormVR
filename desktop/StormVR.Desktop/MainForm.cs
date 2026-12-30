@@ -220,6 +220,24 @@ public sealed class MainForm : Form
                             _ = StreamDesktopAudio(socket, token);
                         }
                     }
+                    else if (type == "clock_sync_request" && paired)
+                    {
+                        var hostReceiveMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        var syncId = root.TryGetProperty("syncId", out var syncIdValue) && syncIdValue.TryGetInt64(out var parsedSyncId)
+                            ? parsedSyncId : -1L;
+                        var clientSendMs = root.TryGetProperty("clientSendMs", out var clientSendValue) && clientSendValue.TryGetInt64(out var parsedClientSend)
+                            ? parsedClientSend : 0L;
+                        var hostSendMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        await Send(socket, new
+                        {
+                            version = 1,
+                            type = "clock_sync_response",
+                            syncId,
+                            clientSendMs,
+                            hostReceiveMs,
+                            hostSendMs
+                        }, token);
+                    }
                     else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
                     {
                         var mode = root.TryGetProperty("mode", out var m) ? m.GetString() : "unknown";
