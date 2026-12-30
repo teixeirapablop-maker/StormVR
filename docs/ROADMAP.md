@@ -252,3 +252,12 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - Após sequência de 12 buffers de entrada indisponíveis, o decoder é reinicializado com backoff; parâmetros SPS/PPS em cache são preservados para a próxima recuperação.
 - A renegociação de resolução continua vinculada ao evento stream_info e recriação da superfície/decoder com as dimensões anunciadas pelo host.
 - A compilação automatizada ainda precisa confirmar esta alteração; recuperação real depende de teste com diferentes aparelhos, codecs e mudanças de resolução.
+
+## Connection resilience — implementation update
+
+- Android WebSocket connection attempts now have an 8-second TCP/WebSocket connect timeout and a 12-second pairing deadline; timed-out attempts are cancelled and enter the existing bounded exponential reconnect flow.
+- OkHttp WebSocket protocol pings run every 15 seconds in addition to the application heartbeat. A failed application ping cancels the stale socket immediately.
+- A media watchdog checks every 3 seconds and reconnects when no video frame arrives for 12 seconds, even if the control channel still answers heartbeats.
+- Reconnect and disconnect paths cancel both watchdogs and clear frame-rate / throughput measurement state, preventing stale metrics from contaminating the next session.
+- Wi-Fi and USB/RNDIS continue to use the same LAN WebSocket endpoint; the app reconnects to the selected host address. Automatic switching between different IPs is not yet implemented.
+- CI compilation and physical Wi-Fi/USB interruption tests are still required before considering this validated on hardware.
