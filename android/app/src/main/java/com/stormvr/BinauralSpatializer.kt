@@ -17,11 +17,25 @@ internal class BinauralSpatializer(private val sampleRate: Int) {
     private var smoothedAzimuth = 0f
     private var farEarLowPass = 0f
 
-    fun process(pcm: ByteArray, inputChannels: Int, headYawDegrees: Float): ByteArray {
+    fun process(pcm: ByteArray, inputChannels: Int, headYawDegrees: Float, enabled: Boolean): ByteArray {
         val frameBytes = inputChannels * 2
         if (pcm.isEmpty() || frameBytes <= 0 || pcm.size % frameBytes != 0) return ByteArray(0)
         val frames = pcm.size / frameBytes
         val output = ByteArray(frames * 4)
+        if (!enabled) {
+            if (inputChannels == 2) return pcm
+            var source = 0
+            var destination = 0
+            repeat(frames) {
+                output[destination] = pcm[source]
+                output[destination + 1] = pcm[source + 1]
+                output[destination + 2] = pcm[source]
+                output[destination + 3] = pcm[source + 1]
+                source += 2
+                destination += 4
+            }
+            return output
+        }
         val targetAzimuth = wrapDegrees(-headYawDegrees) * (PI.toFloat() / 180f)
         var delta = targetAzimuth - smoothedAzimuth
         while (delta > PI) delta -= 2f * PI.toFloat()
@@ -57,7 +71,7 @@ internal class BinauralSpatializer(private val sampleRate: Int) {
 
             val farInput = delayed * farGain
             farEarLowPass += (farInput - farEarLowPass) * farAlpha
-            val far = (farEarLowPass * rearGain).coerceIn(-1f, 1f)
+            val far = (if (amount < 0.01f) mono else farEarLowPass * rearGain).coerceIn(-1f, 1f)
             val near = (mono * rearGain).coerceIn(-1f, 1f)
             val leftOut = if (side >= 0f) far else near
             val rightOut = if (side >= 0f) near else far
