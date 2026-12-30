@@ -46,3 +46,10 @@ The Windows CI packaging workflow downloads a pinned BtbN LGPL shared FFmpeg bui
 ## Procedural stereo test mode
 
 Enable **“Gerar cena de teste 3D estéreo real”** in the desktop host before pairing. The host renders a simple 3D scene from two separate virtual camera positions and streams the views as JPEG Side-by-Side. The camera orientation follows the latest phone tracking quaternion. Disable this option to return to desktop capture. The separate SBS passthrough checkbox remains for content that is already stereoscopic. This mode validates stereo separation and head-orientation transport; it is not a general-purpose OpenXR driver or 2D-to-3D converter.
+
+
+## Experimental SteamVR / OpenXR application bridge
+
+The Windows build now includes a native virtual HMD driver in `openvr-driver/`. It is compiled into the Windows package under `openvr-driver/stormvr`. After installing SteamVR, register the folder with SteamVR's `vrpathreg.exe adddriver <full-path-to-driver-folder>`, then restart SteamVR. To use OpenXR apps, SteamVR must be selected as the active OpenXR runtime.
+
+StormVR Desktop forwards the phone's latest normalized orientation quaternion to the native driver over localhost UDP port 8766. The driver reports a virtual HMD with separate left/right eye viewports. This is an experimental OpenVR driver, not a standalone OpenXR runtime. It does not yet stream the SteamVR compositor's rendered eye textures to the phone; the desktop mirror capture path remains separate. See [the driver notes](../openvr-driver/README.md) before installing.
