@@ -212,3 +212,10 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - A malha de distorção JPEG de 40×40 agora é calculada com `drawWithCache` e reutilizada entre quadros.
 - O cálculo iterativo inverso (cinco iterações por vértice) só é refeito quando o tamanho da área de desenho ou os parâmetros ópticos mudam; o desenho de cada quadro reutiliza os vértices e o objeto Paint.
 - Isso reduz trabalho repetido e alocações na thread de desenho, mas não representa uma medição de FPS nem garante desempenho específico em aparelhos de baixo custo. Validar no Shinecon físico continua pendente.
+
+
+## Redução de memória do vídeo JPEG Android (implementada em código)
+- O decodificador JPEG Android agora solicita `Bitmap.Config.RGB_565` com dithering, pois os quadros JPEG são opacos e não precisam de canal alfa.
+- RGB_565 usa aproximadamente 2 bytes por pixel, contra 4 bytes por pixel em ARGB_8888, reduzindo aproximadamente pela metade a memória do bitmap decodificado.
+- As opções de decodificação são mantidas e reutilizadas em vez de alocar um objeto de configuração por quadro.
+- O caminho SBS ainda cria recortes por olho para o renderizador de malha; a redução de alocações desses recortes e a medição de pressão de memória/FPS em aparelho real permanecem como trabalho futuro.
