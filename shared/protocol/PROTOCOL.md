@@ -187,3 +187,6 @@ The Android H.264 OpenGL renderer exposes independent normalized optical-center 
 
 
 Optical calibration values (IPD, radial strength, and the four per-eye center offsets) are now stored locally in Android SharedPreferences under the StormVR Shinecon profile and restored on the next app launch. The reset action writes the neutral defaults through the same persistence path. This is one local profile, not cloud sync or automatic headset identification.
+
+
+The immersive viewer also includes a shader-generated optical test pattern (grid, concentric ring, and central cross) that passes through the same per-eye lens-center and radial-warp calculations as the video. Toggle `GRADE ÓPTICA` to show it and `VÍDEO` to return to the stream. This makes alignment easier to inspect without placing an unwarped UI overlay over the lenses.
