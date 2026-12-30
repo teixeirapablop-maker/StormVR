@@ -29,3 +29,6 @@ set_target_properties(driver_stormvr PROPERTIES
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/stormvr/resources")
 configure_file(resources/driver.vrdrivermanifest "${CMAKE_BINARY_DIR}/stormvr/driver.vrdrivermanifest" COPYONLY)
 configure_file(resources/default.vrsettings "${CMAKE_BINARY_DIR}/stormvr/resources/default.vrsettings" COPYONLY)
+
+configure_file(Install-StormVR-OpenVRDriver.ps1 "${CMAKE_BINARY_DIR}/stormvr/Install-StormVR-OpenVRDriver.ps1" COPYONLY)
+configure_file(Remove-StormVR-OpenVRDriver.ps1 "${CMAKE_BINARY_DIR}/stormvr/Remove-StormVR-OpenVRDriver.ps1" COPYONLY)
