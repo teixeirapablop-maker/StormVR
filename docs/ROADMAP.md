@@ -177,3 +177,5 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Update SurfaceTexture buffer dimensions when adaptive H.264 profiles change.
 - [ ] Validate SBS crop orientation, lens warp direction/strength, IPD comfort, and frame pacing on the target Shinecon phone.
 - [ ] Measure glass-to-glass latency and thermal/performance impact during sustained H.264 playback.
+
+- [x] Allow Windows to encode an already-SBS desktop input as H.264 and preserve `layout: side_by_side` through adaptive encoder restarts and JPEG fallback.
