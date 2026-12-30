@@ -176,6 +176,7 @@ class HandTrackingCameraController(
             .setResultListener { result, _ -> handleResult(result, result.timestampMs()) }
             .setErrorListener { error ->
                 releasePendingFrame()
+                markHandLost()
                 status("Falha no reconhecimento: ${error.message ?: "erro"}")
             }
             .build()
