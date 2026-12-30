@@ -166,6 +166,20 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val reconnectHandler = Handler(Looper.getMainLooper())
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val connectionAttemptHandler = Handler(Looper.getMainLooper())
+    private val streamWatchdogHandler = Handler(Looper.getMainLooper())
+    private val streamWatchdogRunnable = object : Runnable {
+        override fun run() {
+            val active = socket
+            if (!reconnectEnabled || !paired || active == null) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastFrameAtMs > 0L && now - lastFrameAtMs > 12000L) {
+                connection = "Fluxo de vídeo travado • reconectando"
+                active.cancel()
+                return
+            }
+            streamWatchdogHandler.postDelayed(this, 3000L)
+        }
+    }
     private val connectionAttemptTimeout = Runnable {
         val pending = socket
         if (reconnectEnabled && !paired && pending != null) {
@@ -417,7 +431,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
                             paired = true
                             reconnectAttempt = 0
-                            lastFrameAtMs = 0L
+                            lastFrameAtMs = android.os.SystemClock.elapsedRealtime()
                             lastFeedbackAtMs = 0L
                             videoBytesSinceFeedback = 0L
                             streamFps = 0f
@@ -427,6 +441,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             hasRttSample = false
                             connection = "StormVR Desktop conectado"
                             startClockSynchronization(webSocket)
+                            streamWatchdogHandler.removeCallbacks(streamWatchdogRunnable)
+                            streamWatchdogHandler.postDelayed(streamWatchdogRunnable, 3000L)
                             heartbeatHandler.removeCallbacks(heartbeatRunnable)
                             heartbeatHandler.postDelayed(heartbeatRunnable, 2500L)
                         }
@@ -622,6 +638,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         socket = null
         paired = false
         connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
+        streamWatchdogHandler.removeCallbacks(streamWatchdogRunnable)
         heartbeatHandler.removeCallbacks(heartbeatRunnable)
         clockSyncHandler.removeCallbacks(clockSyncRunnable)
         clockSyncSocket = null
@@ -730,6 +747,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         reconnectCode = ""
         reconnectHandler.removeCallbacks(reconnectRunnable)
         connectionAttemptHandler.removeCallbacks(connectionAttemptTimeout)
+        streamWatchdogHandler.removeCallbacks(streamWatchdogRunnable)
         heartbeatHandler.removeCallbacks(heartbeatRunnable)
         clockSyncHandler.removeCallbacks(clockSyncRunnable)
         clockSyncSocket = null
