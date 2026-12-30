@@ -130,7 +130,7 @@ public sealed class MainForm : Form
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
                                 var width = Math.Min(640, bounds.Width) & ~1;
                                 var height = Math.Max(2, (int)Math.Round(bounds.Height * (width / (double)bounds.Width)) & ~1);
-                                var encoder = FfmpegH264Encoder.TryStart(width, height, hardware: true, async accessUnit =>
+                                var encoder = FfmpegH264Encoder.TryStart(width, height, hardware: true, onAccessUnit: async accessUnit =>
                                 {
                                     if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open) return;
                                     var packet = new byte[16 + accessUnit.Length];
@@ -139,7 +139,7 @@ public sealed class MainForm : Form
                                     BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                                     Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
                                     await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
-                                }) ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, async accessUnit =>
+                                }) ?? FfmpegH264Encoder.TryStart(width, height, hardware: false, onAccessUnit: async accessUnit =>
                                 {
                                     if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open) return;
                                     var packet = new byte[16 + accessUnit.Length];
