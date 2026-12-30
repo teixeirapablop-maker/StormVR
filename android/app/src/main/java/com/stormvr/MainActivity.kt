@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -286,6 +287,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var handTrackingStatus by mutableStateOf("Câmera ainda não iniciada")
     private var handTrackingLatencyMs by mutableIntStateOf(0)
     private var handTrackingFps by mutableIntStateOf(0)
+    private var handCursorX by mutableFloatStateOf(-1f)
+    private var handCursorY by mutableFloatStateOf(-1f)
+    private var handCameraAspectRatio by mutableFloatStateOf(4f / 3f)
     private var handHorizontalRange by mutableFloatStateOf(58f)
     private var handVerticalRange by mutableFloatStateOf(42f)
     private var handInvertHorizontal by mutableStateOf(false)
@@ -304,7 +308,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive, handTrackingStatus, handTrackingLatencyMs, handTrackingFps,
+                HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, discoveredIp, discoveryStatus, streamFrame, streamLeftEye, streamRightEye, streamLayout, receivedFrames, streamCodec, streamWidth, streamHeight, streamFps, immersiveActive, handTrackingStatus, handTrackingLatencyMs, handTrackingFps, handCursorX, handCursorY, handCameraAspectRatio,
                     handHorizontalRange, handVerticalRange, handInvertHorizontal, handInvertVertical, handResponseProfile,
                     onHandResponseChange = { profile -> handResponseProfile = profile; handTrackingEngine.configureResponse(profile) },
                     onHandCalibrationChange = { horizontal, vertical, invertX, invertY ->
@@ -338,6 +342,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                     { x, y, confidence, timestamp ->
                                     val orientation = handTrackingEngine.update(x, y, confidence, timestamp)
                                     if (orientation != null) runOnUiThread {
+                                        handCursorX = x
+                                        handCursorY = y
                                         if (mode == "hand") {
                                             yaw = wrapDegrees(orientation.yaw)
                                             pitch = orientation.pitch.coerceIn(-85f, 85f)
@@ -346,7 +352,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                         }
                                     }
                                     },
-                                    { handTrackingEngine.onTrackingLost() },
+                                    {
+                                        handTrackingEngine.onTrackingLost()
+                                        runOnUiThread { handCursorX = -1f; handCursorY = -1f }
+                                    },
+                                    { width, height -> runOnUiThread {
+                                        handCameraAspectRatio = (width.toFloat() / height.toFloat()).coerceIn(0.5f, 2f)
+                                    } },
                                     { ageMs, fps -> runOnUiThread { handTrackingLatencyMs = ageMs.toInt(); handTrackingFps = fps } },
                                     { gesture -> if (gesture == "pinch") runOnUiThread { if (mode == "hand") recenterTracking() } }
                                 )
@@ -927,7 +939,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String, discoveredIp: String, discoveryStatus: String,
     streamFrame: Bitmap?, streamLeftEye: Bitmap?, streamRightEye: Bitmap?, streamLayout: String,
-    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean, handTrackingStatus: String, handTrackingLatencyMs: Int, handTrackingFps: Int,
+    receivedFrames: Int, streamCodec: String, streamWidth: Int, streamHeight: Int, streamFps: Float, immersive: Boolean, handTrackingStatus: String, handTrackingLatencyMs: Int, handTrackingFps: Int, handCursorX: Float, handCursorY: Float, handCameraAspectRatio: Float,
     handHorizontalRange: Float, handVerticalRange: Float, handInvertHorizontal: Boolean, handInvertVertical: Boolean, handResponseProfile: Int,
     onHandResponseChange: (Int) -> Unit,
     onHandCalibrationChange: (Float, Float, Boolean, Boolean) -> Unit,
@@ -1269,25 +1281,39 @@ private fun HomeScreen(
                     Text(when (mode) { "gyro" -> "Mova o celular para olhar ao redor"; "hand" -> handTrackingStatus; else -> "Arraste aqui para simular o movimento" }, color = Color.Gray, fontSize = 12.sp)
                     if (mode == "hand") {
                         val handDetected = handTrackingStatus.startsWith("Mão rastreada") || handTrackingStatus.startsWith("Pinça detectada")
-                        Box(
-                            Modifier.fillMaxWidth().height(190.dp)
-                                .background(Color.Black, RoundedCornerShape(12.dp))
+                        BoxWithConstraints(
+                            Modifier.fillMaxWidth().height(190.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            AndroidView(
-                                factory = { context -> PreviewView(context).also {
-                                    it.scaleType = PreviewView.ScaleType.FIT_CENTER
-                                    onHandPreviewCreated(it, appContext as LifecycleOwner)
-                                } },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Text(
-                                if (handDetected) "MÃO DETECTADA" else "VISÃO DA CÂMERA",
-                                color = if (handDetected) Color(0xFF72E6A5) else Color.White,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                                    .background(Color(0x99080B16), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 4.dp)
-                            )
+                            val frameWidth = (190.dp * handCameraAspectRatio).coerceAtMost(maxWidth)
+                            Box(
+                                Modifier.width(frameWidth).fillMaxHeight()
+                                    .background(Color.Black, RoundedCornerShape(12.dp))
+                            ) {
+                                AndroidView(
+                                    factory = { context -> PreviewView(context).also {
+                                        it.scaleType = PreviewView.ScaleType.FIT_CENTER
+                                        onHandPreviewCreated(it, appContext as LifecycleOwner)
+                                    } },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (handCursorX >= 0f && handCursorY >= 0f) {
+                                    Box(
+                                        Modifier.offset(
+                                            x = (frameWidth * handCursorX.coerceIn(0f, 1f)) - 8.dp,
+                                            y = (190.dp * handCursorY.coerceIn(0f, 1f)) - 8.dp
+                                        ).size(16.dp).background(Color(0xFF72E6A5), CircleShape)
+                                    )
+                                }
+                                Text(
+                                    if (handDetected) "MÃO DETECTADA" else "VISÃO DA CÂMERA",
+                                    color = if (handDetected) Color(0xFF72E6A5) else Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                                        .background(Color(0x99080B16), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                         Text("Mostre a palma inteira à câmera traseira. Mantenha boa iluminação e deixe a lente desobstruída pelo suporte do headset.", color = Color.Gray, fontSize = 11.sp)
                         Text(
