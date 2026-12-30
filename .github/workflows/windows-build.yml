@@ -29,6 +29,8 @@ jobs:
           cmake --build artifacts/openvr-build --config Release
           if ($LASTEXITCODE -ne 0) { throw "OpenVR driver build failed" }
           Copy-Item -Path artifacts/openvr-build/stormvr -Destination artifacts/publish/openvr-driver -Recurse -Force
+          if (-not (Test-Path "artifacts/publish/openvr-driver/bridge/StormVRCompositorBridge.exe")) { throw "Native SteamVR compositor bridge executable was not packaged" }
+          if (-not (Test-Path "artifacts/publish/openvr-driver/bridge/openvr_api.dll")) { throw "OpenVR client runtime DLL was not packaged" }
 
       - name: Download and bundle LGPL FFmpeg runtime
         shell: pwsh
