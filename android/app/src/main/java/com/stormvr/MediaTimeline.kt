@@ -1,7 +1,6 @@
 package com.stormvr
 
 import android.os.SystemClock
-import kotlin.math.abs
 
 /** Maps the Windows host clock onto this phone's monotonic presentation clock. */
 internal object MediaTimeline {
