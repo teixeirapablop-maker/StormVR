@@ -80,13 +80,16 @@ bool PrepareEye(ID3D11Device* device, ID3D11DeviceContext* context,
     return true;
 }
 
-bool ReadEye(ID3D11DeviceContext* context, EyeFrame& frame, std::vector<uint8_t>& output) {
-    if (!frame.staging) return false;
+bool ReadEyeInto(ID3D11DeviceContext* context, EyeFrame& frame,
+                  std::vector<uint8_t>& sideBySide, UINT destinationWidth,
+                  UINT xOffsetPixels) {
+    if (!frame.staging || destinationWidth < xOffsetPixels + frame.width) return false;
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(frame.staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
-    output.resize(static_cast<size_t>(frame.rowBytes) * frame.height);
+    const size_t destinationStride = static_cast<size_t>(destinationWidth) * 4;
+    const size_t destinationOffset = static_cast<size_t>(xOffsetPixels) * 4;
     for (UINT y = 0; y < frame.height; ++y) {
-        std::memcpy(output.data() + static_cast<size_t>(y) * frame.rowBytes,
+        std::memcpy(sideBySide.data() + static_cast<size_t>(y) * destinationStride + destinationOffset,
                     static_cast<const uint8_t*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch,
                     frame.rowBytes);
     }
@@ -162,7 +165,9 @@ int wmain() {
     }
 
     EyeFrame left, right;
-    std::vector<uint8_t> leftPixels, rightPixels, sideBySide;
+    std::vector<uint8_t> sideBySide;
+    UINT packedWidth = 0;
+    UINT packedHeight = 0;
     while (g_running.load()) {
         const bool leftOk = PrepareEye(device, context, compositor, vr::Eye_Left, left);
         const bool rightOk = PrepareEye(device, context, compositor, vr::Eye_Right, right);
@@ -170,20 +175,24 @@ int wmain() {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             continue;
         }
-        if (!ReadEye(context, left, leftPixels) || !ReadEye(context, right, rightPixels)) {
+
+        const UINT width = left.width * 2;
+        const UINT height = left.height;
+        const size_t payloadSize = static_cast<size_t>(width) * height * 4;
+        if (width != packedWidth || height != packedHeight) {
+            sideBySide.resize(payloadSize);
+            packedWidth = width;
+            packedHeight = height;
+        }
+        // Copy each eye directly into its final SBS location, avoiding two
+        // intermediate eye buffers and a second full-frame packing pass.
+        if (!ReadEyeInto(context, left, sideBySide, width, 0) ||
+            !ReadEyeInto(context, right, sideBySide, width, left.width)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             continue;
         }
 
-        const UINT width = left.width * 2;
-        const UINT height = left.height;
         const UINT rowBytes = width * 4;
-        sideBySide.resize(static_cast<size_t>(rowBytes) * height);
-        for (UINT y = 0; y < height; ++y) {
-            auto* row = sideBySide.data() + static_cast<size_t>(y) * rowBytes;
-            std::memcpy(row, leftPixels.data() + static_cast<size_t>(y) * left.rowBytes, left.rowBytes);
-            std::memcpy(row + left.rowBytes, rightPixels.data() + static_cast<size_t>(y) * right.rowBytes, right.rowBytes);
-        }
 
         // SVR1: magic, width, height, payload byte count, then tightly packed BGRA pixels.
         uint8_t header[16] = { 'S','V','R','1' };
