@@ -21,12 +21,17 @@ internal class PcmAudioPlayer {
     private var volume = 1f
     private var muted = false
     private var lastPlaybackSpeed = 1f
+    @Volatile private var spatialAudioEnabled = false
+    @Volatile private var headYawDegrees = 0f
+    private var spatializer: BinauralSpatializer? = null
     private val queue = ArrayBlockingQueue<AudioChunk>(12)
     private val running = AtomicBoolean(true)
     private val worker = Thread(::playQueuedAudio, "StormVR-Audio").apply { isDaemon = true; start() }
 
     @Synchronized fun setVolume(value: Float) { volume = value.coerceIn(0f, 1f); applyVolume() }
     @Synchronized fun setMuted(value: Boolean) { muted = value; applyVolume() }
+    fun setSpatialAudioEnabled(value: Boolean) { spatialAudioEnabled = value }
+    fun setHeadYaw(value: Float) { headYawDegrees = value }
     private fun applyVolume() { track?.setVolume(if (muted) 0f else volume) }
 
     @Synchronized
@@ -45,7 +50,8 @@ internal class PcmAudioPlayer {
             channels = channelCount
             lastPlaybackSpeed = 1f
             queue.clear()
-            val mask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+            val mask = AudioFormat.CHANNEL_OUT_STEREO
+            spatializer = BinauralSpatializer(sampleRate)
             val minimum = AudioTrack.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
             if (minimum <= 0) return
             track = AudioTrack.Builder()
@@ -53,7 +59,7 @@ internal class PcmAudioPlayer {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(mask)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(maxOf(minimum, sampleRate / 20 * channels * 2))
+                .setBufferSizeInBytes(maxOf(minimum, sampleRate / 20 * 2 * 2))
                 .setTransferMode(AudioTrack.MODE_STREAM).build()
             applyVolume()
             track?.play()
@@ -73,9 +79,10 @@ internal class PcmAudioPlayer {
                 val activeTrack = synchronized(this) { track }
                 if (activeTrack != null && activeTrack.state == AudioTrack.STATE_INITIALIZED) {
                     adjustClockDrift(activeTrack)
+                    val outputPcm = spatializer?.process(chunk.pcm, channels, headYawDegrees, spatialAudioEnabled) ?: chunk.pcm
                     var offset = 0
-                    while (offset < chunk.pcm.size && running.get()) {
-                        val written = activeTrack.write(chunk.pcm, offset, chunk.pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+                    while (offset < outputPcm.size && running.get()) {
+                        val written = activeTrack.write(outputPcm, offset, outputPcm.size - offset, AudioTrack.WRITE_BLOCKING)
                         if (written <= 0) break
                         offset += written
                     }
@@ -102,6 +109,7 @@ internal class PcmAudioPlayer {
         queue.clear()
         track?.let { runCatching { it.pause(); it.flush(); it.stop(); it.release() } }
         track = null
+        spatializer = null
         lastPlaybackSpeed = 1f
     }
     fun close() { stop(); running.set(false); worker.interrupt() }
