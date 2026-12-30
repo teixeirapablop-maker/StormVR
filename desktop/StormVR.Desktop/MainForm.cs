@@ -490,7 +490,8 @@ public sealed class MainForm : Form
         {
             using var capture = new DesktopAudioCapture(packet => SendBinary(socket, packet, token));
             SetTracking("Áudio do PC ativo • WASAPI loopback • PCM 16-bit");
-            await Task.Delay(Timeout.Infinite, token);
+            while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
+                await Task.Delay(100, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) { SetStatus($"Áudio do PC indisponível: {ex.Message}"); }
