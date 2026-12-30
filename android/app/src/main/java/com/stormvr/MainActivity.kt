@@ -1239,7 +1239,7 @@ private fun HomeScreen(
                     if (mode == "hand") {
                         AndroidView(factory = { context -> PreviewView(context).also { onHandPreviewCreated(it, appContext as LifecycleOwner) } }, modifier = Modifier.fillMaxWidth().height(120.dp))
                         Text("Mostre a palma da mão à câmera traseira. O processamento é local.", color = Color.Gray, fontSize = 11.sp)
-                        Text("Resposta: ${handTrackingLatencyMs} ms • ${handTrackingFps} FPS • pinça para recentralizar", color = Violet, fontSize = 11.sp)
+                        Text(if (handTrackingLatencyMs > 0) "Resposta: ${handTrackingLatencyMs} ms • ${handTrackingFps} FPS • pinça para recentralizar" else "Aguardando primeira medição • pinça para recentralizar", color = Violet, fontSize = 11.sp)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
