@@ -51,3 +51,10 @@ The applications communicate over a versioned protocol. Wi-Fi is the first trans
 ## Important limitation
 
 A phone headset such as Shinecon is a passive optical holder. Tracking quality depends on the phone's actual sensors. Fake Gyroscope is an interaction fallback, not equivalent to physical 3DoF tracking. Full 6DoF positional tracking requires additional hardware/sensors and is not assumed by this baseline.
+
+
+## Experimental SteamVR bridge
+
+The Windows package now contains a native OpenVR server-driver prototype under `openvr-driver/`. It registers a virtual HMD with SteamVR, exposes two eye viewports, and receives the phone orientation from the Windows companion over localhost UDP (127.0.0.1:8766). This is an OpenVR driver, not an OpenXR runtime. OpenXR applications may route through it only when SteamVR is installed and selected as the active OpenXR runtime.
+
+The next integration boundary is SteamVR compositor output: acquire the left/right compositor eye frames, encode them, and stream them to Android. Until that is implemented, the existing desktop capture and procedural SBS test paths remain separate. The prototype is rotational-only and requires physical runtime testing.
