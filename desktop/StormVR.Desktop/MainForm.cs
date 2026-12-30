@@ -325,7 +325,7 @@ public sealed class MainForm : Form
             SetStatus($"Compositor indisponível • voltando para a tela do PC: {ex.Message}");
             if (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
             {
-                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout, source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
+                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = "mono", source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
                 await StreamDesktop(socket, token, settings, false);
             }
         }
