@@ -6,7 +6,7 @@ The Android hand controller uses Google's on-device MediaPipe Hand Landmarker (2
 
 Official Android integration: https://developers.google.com/edge/mediapipe/solutions/setup_android
 Official model: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-The model is processed locally; camera frames are not uploaded.
+The model is processed locally; camera frames are not uploaded. The current Android implementation starts with the CPU delegate; GPU delegate selection remains a future optimization after device compatibility testing.
 
 ## Latency rules
 
@@ -16,13 +16,13 @@ The model is processed locally; camera frames are not uploaded.
 - Reuse the landmarker and image buffers; do not recreate the model per frame.
 - Start with one tracked hand and a reduced analysis stream (around 480p); raise resolution only if confidence requires it.
 - Prefer GPU delegate when initialization succeeds; fall back to CPU without blocking startup.
-- Release camera and landmarker on pause/stop.
-- Track inference time and camera-to-result age; expose these in a diagnostic panel.
+- Unbind camera use cases when the app pauses; close the landmarker and worker executors when the Activity is destroyed.
+- Measure frame age from the start of CameraX analysis until the MediaPipe result callback; expose the latest sample and processed FPS in the UI. This is an end-to-end software-pipeline measurement, not a hardware camera-exposure timestamp.
 - Do not extrapolate stale detections. A missing/low-confidence hand pauses hand control rather than snapping the view.
 
 ## Motion response
 
-`HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (18 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral.
+`HandTrackingEngine` converts normalized hand position into yaw/pitch. It uses an adaptive One Euro filter: more filtering while the hand is nearly still, less filtering during fast motion. A short, bounded velocity lead (18 ms by default, hard-capped at 35 ms) compensates for pipeline latency. Recenter captures the current hand position as neutral. A debounced thumb-index pinch gesture triggers recenter once per pinch, rather than repeatedly while the fingers remain together.
 
 ## Physical camera placement
 
@@ -34,5 +34,5 @@ The camera must have an unobstructed view of the hand. The headset may cover the
 - Aim for camera-to-orientation update below 80 ms on supported hardware; measure on the actual phone rather than promising a fixed latency.
 - Stable stationary hand without visible jitter.
 - Fast lateral movement should respond immediately, without a long trailing effect.
-- On hand loss, freeze the last orientation briefly and show tracking-lost status; do not drift.
+- On hand loss, do not synthesize movement from stale frames; show tracking-lost status and keep the last valid orientation until a new confident result arrives.
 - Camera and inference stop when the app is backgrounded.
