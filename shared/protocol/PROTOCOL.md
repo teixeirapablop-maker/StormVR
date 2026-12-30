@@ -70,3 +70,15 @@ Discovery, capabilities negotiation, session start/stop, heartbeat, stream metad
 ## USB and media
 
 USB will use the same logical message contract through a separate transport adapter. Video transport and codec negotiation will be designed separately after latency and device compatibility testing.
+
+## Desktop preview frames (alpha)
+
+After a successful `pair_approved`, the Windows host begins sending binary WebSocket messages containing complete JPEG frames. These are not JSON messages.
+
+- Maximum encoded frame size: 1.5 MB.
+- Target width: up to 960 pixels, preserving desktop aspect ratio.
+- Target cadence: approximately 8 frames per second.
+- JPEG quality target: 55.
+- Android decodes each binary message to a bitmap and displays the latest frame.
+
+This is a low-resolution preview transport to prove end-to-end screen capture and delivery. It is not the final VR video pipeline: it has no H.264 hardware encoding, adaptive bitrate, frame pacing, stereo projection, or latency guarantees. A later media transport should use a video codec and a media-oriented transport such as WebRTC or a dedicated UDP pipeline.
