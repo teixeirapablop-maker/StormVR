@@ -238,7 +238,14 @@ class HandTrackingCameraController(
             val palmPoints = listOf(hand[0], hand[5], hand[9], hand[13], hand[17])
             val x = palmPoints.map { it.x() }.average().toFloat().coerceIn(0f, 1f)
             val y = palmPoints.map { it.y() }.average().toFloat().coerceIn(0f, 1f)
-            val confidence = result.handedness().firstOrNull()?.firstOrNull()?.score() ?: 0.60f
+            // Handedness score is a classification score, not detector confidence.
+            // Reject weak classifications before they can move the virtual viewpoint.
+            val confidence = result.handedness().firstOrNull()?.firstOrNull()?.score() ?: 0f
+            if (confidence < MIN_HANDEDNESS_SCORE) {
+                pinchWasActive = false
+                status("Mão encontrada • aguardando reconhecimento estável")
+                return
+            }
             onHandPosition(x, y, confidence, SystemClock.elapsedRealtimeNanos())
 
             val thumb = hand[4]
@@ -299,6 +306,7 @@ class HandTrackingCameraController(
     companion object {
         private const val TAG = "StormVRHandTracking"
         private const val MIN_MODEL_BYTES = 1_000_000L
+        private const val MIN_HANDEDNESS_SCORE = 0.55f
         private const val MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
     }
 }
