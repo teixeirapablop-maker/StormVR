@@ -88,6 +88,8 @@ class HandTrackingEngine(
     private var invertHorizontal = false
     private var invertVertical = false
     private var responseProfile = 1
+    private var lastOrientation = Orientation(0f, 0f)
+    private var awaitingReacquisition = false
 
     @Synchronized
     fun configureResponse(profile: Int) {
@@ -123,11 +125,20 @@ class HandTrackingEngine(
         if (!hasSample || lastTimestamp == 0L || timestampNanos - lastTimestamp > 250_000_000L) {
             xFilter.reset()
             yFilter.reset()
+            if (awaitingReacquisition) {
+                // Re-anchor the new hand position to the last valid view orientation.
+                val signedYaw = if (invertHorizontal) -lastOrientation.yaw else lastOrientation.yaw
+                val signedPitch = if (invertVertical) -lastOrientation.pitch else lastOrientation.pitch
+                neutralX = (safeX - signedYaw / horizontalRangeDegrees * 0.5f).coerceIn(-0.5f, 1.5f)
+                neutralY = (safeY + signedPitch / verticalRangeDegrees * 0.5f).coerceIn(-0.5f, 1.5f)
+                awaitingReacquisition = false
+            }
             lastX = safeX
             lastY = safeY
             lastTimestamp = timestampNanos
             hasSample = true
-            return orientationFor(safeX, safeY)
+            lastOrientation = orientationFor(safeX, safeY)
+            return lastOrientation
         }
 
         val dt = ((timestampNanos - lastTimestamp) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
@@ -142,13 +153,28 @@ class HandTrackingEngine(
         val predictedY = (safeY + vy * lead).coerceIn(0f, 1f)
         val filteredX = xFilter.update(predictedX, timestampNanos)
         val filteredY = yFilter.update(predictedY, timestampNanos)
-        return orientationFor(filteredX, filteredY)
+        lastOrientation = orientationFor(filteredX, filteredY)
+        return lastOrientation
     }
 
     @Synchronized
     fun recenter(x: Float = lastX, y: Float = lastY) {
+        if (!hasSample) return
         neutralX = x.coerceIn(0f, 1f)
         neutralY = y.coerceIn(0f, 1f)
+        lastOrientation = Orientation(0f, 0f)
+        awaitingReacquisition = false
+    }
+
+    /** Freeze the last view pose and re-anchor smoothly when a confident hand returns. */
+    @Synchronized
+    fun onTrackingLost() {
+        if (!hasSample) return
+        xFilter.reset()
+        yFilter.reset()
+        hasSample = false
+        lastTimestamp = 0L
+        awaitingReacquisition = true
     }
 
     @Synchronized
@@ -161,6 +187,8 @@ class HandTrackingEngine(
         lastY = 0f
         neutralX = 0.5f
         neutralY = 0.5f
+        lastOrientation = Orientation(0f, 0f)
+        awaitingReacquisition = false
     }
 
     private fun orientationFor(x: Float, y: Float): Orientation {
