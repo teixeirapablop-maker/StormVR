@@ -102,6 +102,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var reconnectIp = ""
     private var reconnectCode = ""
     private var lastPongAtMs = 0L
+    private var smoothedRttMs = 0f
+    private var rttJitterMs = 0f
+    private var hasRttSample = false
     private val reconnectHandler = Handler(Looper.getMainLooper())
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val reconnectRunnable = Runnable {
@@ -118,7 +121,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 return
             }
             active.send(JSONObject().put("version", 1).put("type", "connection_ping")
-                .put("timestampMs", System.currentTimeMillis()).toString())
+                .put("timestampMs", now).toString())
             heartbeatHandler.postDelayed(this, 2500L)
         }
     }
@@ -328,6 +331,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             paired = true
                             reconnectAttempt = 0
                             lastPongAtMs = android.os.SystemClock.elapsedRealtime()
+                            smoothedRttMs = 0f
+                            rttJitterMs = 0f
+                            hasRttSample = false
                             connection = "StormVR Desktop conectado"
                             startClockSynchronization(webSocket)
                             heartbeatHandler.removeCallbacks(heartbeatRunnable)
@@ -340,8 +346,25 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                 connection = "StormVR Desktop conectado • relógios sincronizados ($rtt ms)"
                             }
                         }
-                        "connection_pong" -> lastPongAtMs = android.os.SystemClock.elapsedRealtime()
-                        "connection_ping" -> webSocket.send(JSONObject().put("version", 1).put("type", "connection_pong").toString())
+                        "connection_pong" -> {
+                            val receivedAt = android.os.SystemClock.elapsedRealtime()
+                            lastPongAtMs = receivedAt
+                            val echoed = message.optLong("timestampMs", -1L)
+                            val sample = if (echoed >= 0L) (receivedAt - echoed).toFloat() else -1f
+                            if (sample in 0f..5000f) {
+                                if (!hasRttSample) {
+                                    smoothedRttMs = sample
+                                    rttJitterMs = 0f
+                                    hasRttSample = true
+                                } else {
+                                    rttJitterMs = 0.8f * rttJitterMs + 0.2f * kotlin.math.abs(sample - smoothedRttMs)
+                                    smoothedRttMs = 0.8f * smoothedRttMs + 0.2f * sample
+                                }
+                                connection = "StormVR • RTT ${smoothedRttMs.toInt()} ms • variação ${rttJitterMs.toInt()} ms"
+                            }
+                        }
+                        "connection_ping" -> webSocket.send(JSONObject().put("version", 1).put("type", "connection_pong")
+                            .put("timestampMs", message.optLong("timestampMs", 0L)).toString())
                         "pair_rejected" -> {
                             paired = false
                             reconnectEnabled = false
@@ -482,6 +505,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             .put("type", "stream_feedback")
             .put("clientFps", safeFps.toDouble())
             .put("maxWidth", maxWidth)
+            .put("clientRttMs", if (hasRttSample) smoothedRttMs.toDouble() else -1.0)
+            .put("clientJitterMs", if (hasRttSample) rttJitterMs.toDouble() else -1.0)
             .put("timestampMs", now)
         webSocket.send(feedback.toString())
     }
