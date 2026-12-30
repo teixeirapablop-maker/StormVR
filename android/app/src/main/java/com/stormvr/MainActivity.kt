@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import okhttp3.*
 import okio.ByteString
 import org.json.JSONObject
@@ -225,7 +226,12 @@ private fun HomeScreen(
     }
     BackHandler(enabled = immersive) { onImmersiveChange(false) }
     if (immersive) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(environmentColors)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { context -> PanoramaView(context).apply { setEnvironment(environment); setHeadOrientation(yaw, pitch) } },
+                update = { view -> view.setEnvironment(environment); view.setHeadOrientation(yaw, pitch) },
+                modifier = Modifier.fillMaxSize()
+            )
             if (streamFrame != null) {
                 Row(
                     Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(horizontal = ((ipd - 48f) / 24f * 18f).dp, vertical = 8.dp),
