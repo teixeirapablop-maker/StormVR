@@ -31,6 +31,7 @@ class HandTrackingCameraController(
     private val onStatus: (String) -> Unit,
     private val onHandPosition: (x: Float, y: Float, confidence: Float, timestampNanos: Long) -> Unit,
     private val onHandLost: () -> Unit,
+    private val onFrameSize: (width: Int, height: Int) -> Unit,
     private val onMetrics: (frameAgeMs: Long, fps: Int) -> Unit,
     private val onGesture: (String) -> Unit
 ) {
@@ -52,6 +53,8 @@ class HandTrackingCameraController(
     private var reportedFps = 0
     private var lastMetricsAtMs = 0L
     private var handWasTracked = false
+    private var reportedFrameWidth = 0
+    private var reportedFrameHeight = 0
 
     private fun status(value: String) {
         if (value != lastStatus) { lastStatus = value; onStatus(value) }
@@ -194,6 +197,11 @@ class HandTrackingCameraController(
         try {
             source = proxy.toBitmap()
             rotated = rotateIfNeeded(source, proxy.imageInfo.rotationDegrees)
+            if (rotated.width != reportedFrameWidth || rotated.height != reportedFrameHeight) {
+                reportedFrameWidth = rotated.width
+                reportedFrameHeight = rotated.height
+                onFrameSize(rotated.width, rotated.height)
+            }
             val image = BitmapImageBuilder(rotated).build()
             val bitmaps = if (rotated === source) listOf(source) else listOf(source, rotated)
             pendingFrame.getAndSet(PendingFrame(image, bitmaps))?.let(::releaseFrame)
