@@ -20,6 +20,7 @@ public sealed class MainForm : Form
     private readonly Label _tracking;
     private volatile bool _sideBySideInput;
     private volatile bool _stereoSceneEnabled;
+    private volatile bool _steamVrMirrorEnabled;
     private readonly object _trackingGate = new();
     private (double X, double Y, double Z, double W) _latestOrientation = (0, 0, 0, 1);
     private readonly UdpClient _poseBridge = new();
@@ -31,7 +32,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "StormVR Desktop";
-        Width = 760; Height = 560; MinimumSize = new Size(620, 500);
+        Width = 800; Height = 640; MinimumSize = new Size(680, 580);
         BackColor = Color.FromArgb(8, 11, 22); ForeColor = Color.White;
         StartPosition = FormStartPosition.CenterScreen;
 
@@ -45,8 +46,10 @@ public sealed class MainForm : Form
         sbsInput.CheckedChanged += (_, _) => _sideBySideInput = sbsInput.Checked;
         var stereoScene = new CheckBox { Text = "Gerar cena de teste 3D estéreo real (duas câmeras / dois olhos)", AutoSize = true, Location = new Point(32, 350), ForeColor = Color.FromArgb(110, 220, 255), BackColor = BackColor };
         stereoScene.CheckedChanged += (_, _) => _stereoSceneEnabled = stereoScene.Checked;
-        var note = new Label { Text = "A cena 3D gera perspectivas independentes para cada olho e acompanha a orientação recebida do celular. Desative para transmitir a área de trabalho normal. O modo SBS acima é apenas passthrough de conteúdo já estéreo.", AutoSize = false, Width = 660, Height = 70, Location = new Point(32, 385), ForeColor = Color.Gray };
-        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, note]);
+        var steamVrMirror = new CheckBox { Text = "Capturar janela do SteamVR (VR View) em vez da área de trabalho", AutoSize = true, Location = new Point(32, 385), ForeColor = Color.FromArgb(100, 220, 190), BackColor = BackColor };
+        steamVrMirror.CheckedChanged += (_, _) => _steamVrMirrorEnabled = steamVrMirror.Checked;
+        var note = new Label { Text = "A cena 3D gera perspectivas independentes para cada olho. O modo SBS envia conteúdo que já está estéreo. A captura SteamVR procura a janela VR View e envia a imagem visível dela; deixe o espelho aberto durante a transmissão. Esta é uma captura da janela, não acesso direto às texturas internas do compositor.", AutoSize = false, Width = 710, Height = 100, Location = new Point(32, 425), ForeColor = Color.Gray };
+        Controls.AddRange([title, subtitle, _status, _address, _pairCode, _tracking, sbsInput, stereoScene, steamVrMirror, note]);
         Shown += (_, _) => StartHost();
         FormClosing += (_, _) => { _shutdown.Cancel(); _listener.Stop(); _poseBridge.Dispose(); };
     }
@@ -137,7 +140,7 @@ public sealed class MainForm : Form
                                 ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
                                 : [];
                             var stereoLayout = (_sideBySideInput || _stereoSceneEnabled) ? "side_by_side" : "mono";
-                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono")
+                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase) && stereoLayout == "mono" && !_steamVrMirrorEnabled)
                             {
                                 var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
                                 var width = Math.Min(640, bounds.Width) & ~1;
@@ -168,8 +171,8 @@ public sealed class MainForm : Form
                                 }
                                 else
                                 {
-                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, targetFps = 12, maxWidth = 960 }, token);
-                                    _ = StreamDesktop(socket, token, jpegSettings);
+                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, source = _steamVrMirrorEnabled ? "steamvr_mirror_window" : "desktop", targetFps = 12, maxWidth = 960 }, token);
+                                    _ = StreamDesktop(socket, token, jpegSettings, _steamVrMirrorEnabled);
                                 }
                             }
                             else if (_stereoSceneEnabled)
@@ -180,8 +183,8 @@ public sealed class MainForm : Form
                             }
                             else
                             {
-                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, targetFps = 12, maxWidth = 960 }, token);
-                                _ = StreamDesktop(socket, token, jpegSettings);
+                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = stereoLayout, source = _steamVrMirrorEnabled ? "steamvr_mirror_window" : "desktop", targetFps = 12, maxWidth = 960 }, token);
+                                _ = StreamDesktop(socket, token, jpegSettings, _steamVrMirrorEnabled);
                             }
                         }
                     }
@@ -252,7 +255,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private static async Task StreamDesktop(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings)
+    private static async Task StreamDesktop(WebSocket socket, CancellationToken token, AdaptiveStreamSettings settings, bool steamVrMirror)
     {
         // Alpha preview: JPEG binary frames, low resolution and frame rate.
         while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
@@ -260,7 +263,7 @@ public sealed class MainForm : Form
             try
             {
                 var profile = settings.Snapshot();
-                var jpeg = CaptureDesktopJpeg(profile.MaxWidth, profile.JpegQuality);
+                var jpeg = steamVrMirror ? SteamVrMirrorCapture.CaptureJpeg(profile.MaxWidth, profile.JpegQuality) : CaptureDesktopJpeg(profile.MaxWidth, profile.JpegQuality);
                 if (jpeg.Length > 1500000)
                 {
                     await Task.Delay(250, token);
