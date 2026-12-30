@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
     private var audioVolume by mutableFloatStateOf(0.8f)
     private var audioMuted by mutableStateOf(false)
+    private var audioSpatialEnabled by mutableStateOf(false)
     private var h264Decoder: H264SurfaceDecoder? = null
     private var h264Surface: Surface? = null
     private var streamWidth = 640
@@ -156,12 +157,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onModeChange = { mode = it; refreshSensor() },
                     audioVolume = audioVolume,
                     audioMuted = audioMuted,
+                    audioSpatialEnabled = audioSpatialEnabled,
+                    onAudioSpatialChange = { audioSpatialEnabled = it; pcmAudioPlayer.setSpatialAudioEnabled(it) },
                     onAudioVolumeChange = { audioVolume = it; pcmAudioPlayer.setVolume(it) },
                     onAudioMuteChange = { audioMuted = it; pcmAudioPlayer.setMuted(it) },
                     onDrag = { dx, dy ->
                         if (mode == "fake") {
                             yaw = wrapDegrees(yaw + dx * 0.25f)
                             pitch = (pitch + dy * 0.25f).coerceIn(-85f, 85f)
+                            pcmAudioPlayer.setHeadYaw(yaw)
                             sendTracking()
                         }
                     })
@@ -440,6 +444,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun applyTrackingCalibration() {
         yaw = wrapDegrees(rawYaw - yawOffset)
         pitch = (rawPitch - pitchOffset).coerceIn(-85f, 85f)
+        pcmAudioPlayer.setHeadYaw(yaw)
     }
 
     private fun recenterTracking() {
@@ -449,6 +454,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
         yaw = 0f
         pitch = 0f
+        pcmAudioPlayer.setHeadYaw(0f)
         sendTracking()
     }
 
@@ -476,7 +482,7 @@ private fun HomeScreen(
     onVideoSurfaceDestroyed: () -> Unit,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit,
-    audioVolume: Float, audioMuted: Boolean, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,
+    audioVolume: Float, audioMuted: Boolean, audioSpatialEnabled: Boolean, onAudioSpatialChange: (Boolean) -> Unit, onAudioVolumeChange: (Float) -> Unit, onAudioMuteChange: (Boolean) -> Unit,
     onDrag: (Float, Float) -> Unit
 ) {
     var ip by remember { mutableStateOf("") }
@@ -640,7 +646,11 @@ private fun HomeScreen(
                     FilterChip(selected = audioMuted, onClick = { onAudioMuteChange(!audioMuted) }, label = { Text(if (audioMuted) "Ativar som" else "Mudo") })
                 }
                 Slider(value = audioVolume, onValueChange = onAudioVolumeChange, valueRange = 0f..1f, enabled = !audioMuted)
-                Text("Controle de volume da transmissão recebida do Windows.", color = Color.Gray, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Áudio espacial", color = Color.White, fontWeight = FontWeight.Medium)
+                    FilterChip(selected = audioSpatialEnabled, onClick = { onAudioSpatialChange(!audioSpatialEnabled) }, label = { Text(if (audioSpatialEnabled) "Ativado" else "Desativado") })
+                }
+                Text("Binaural aproximado: o som do PC permanece à frente enquanto você vira a cabeça. Use fones estéreo.", color = Color.Gray, fontSize = 11.sp)
             }
         }
         Card(
