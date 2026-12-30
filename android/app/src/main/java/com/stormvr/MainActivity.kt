@@ -100,6 +100,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var lastFrameAtMs = 0L
     private var lastFeedbackAtMs = 0L
     private val pcmAudioPlayer = PcmAudioPlayer()
+    private val clockSynchronizer = ClockSynchronizer()
+    private val clockSyncHandler = Handler(Looper.getMainLooper())
+    private var clockSyncSocket: WebSocket? = null
+    private val clockSyncRunnable = object : Runnable {
+        override fun run() {
+            val activeSocket = clockSyncSocket
+            if (paired && activeSocket != null) {
+                activeSocket.send(clockSynchronizer.createRequest().toString())
+                clockSyncHandler.postDelayed(this, 5000L)
+            }
+        }
+    }
     private var audioVolume by mutableFloatStateOf(0.8f)
     private var audioMuted by mutableStateOf(false)
     private var h264Decoder: H264SurfaceDecoder? = null
@@ -194,7 +206,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val type = runCatching { JSONObject(text).optString("type") }.getOrDefault("")
                 runOnUiThread {
                     when (type) {
-                        "pair_approved" -> { paired = true; connection = "StormVR Desktop conectado" }
+                        "pair_approved" -> {
+                            paired = true
+                            connection = "StormVR Desktop conectado"
+                            startClockSynchronization(webSocket)
+                        }
+                        "clock_sync_response" -> {
+                            val result = runCatching { clockSynchronizer.acceptResponse(JSONObject(text)) }.getOrNull()
+                            if (result != null) {
+                                val (offset, rtt) = result
+                                connection = "StormVR Desktop conectado • relógios sincronizados (" + rtt + " ms)"
+                            }
+                        }
                         "pair_rejected" -> { paired = false; connection = "Código incorreto ou pareamento recusado" }
                         "host_announcement" -> connection = "Host encontrado • enviando pareamento"
                         "stream_info" -> {
@@ -277,6 +300,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         })
     }
 
+    private fun startClockSynchronization(webSocket: WebSocket) {
+        clockSyncSocket = webSocket
+        clockSyncHandler.removeCallbacks(clockSyncRunnable)
+        clockSynchronizer.clear()
+        clockSyncRunnable.run()
+    }
+
     private fun sendStreamFeedback(webSocket: WebSocket, measuredFps: Float) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastFeedbackAtMs < 2000L) return
@@ -327,6 +357,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun disconnectHost() {
+        clockSyncHandler.removeCallbacks(clockSyncRunnable)
+        clockSyncSocket = null
+        clockSynchronizer.clear()
         pcmAudioPlayer.stop()
         pendingJpegRunnable?.let { videoHandler.removeCallbacks(it) }
         pendingJpegRunnable = null
