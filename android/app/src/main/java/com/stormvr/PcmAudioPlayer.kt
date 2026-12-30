@@ -3,6 +3,8 @@ package com.stormvr
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
+import android.os.Build
 import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -18,6 +20,7 @@ internal class PcmAudioPlayer {
     private var channels = 2
     private var volume = 1f
     private var muted = false
+    private var lastPlaybackSpeed = 1f
     private val queue = ArrayBlockingQueue<AudioChunk>(12)
     private val running = AtomicBoolean(true)
     private val worker = Thread(::playQueuedAudio, "StormVR-Audio").apply { isDaemon = true; start() }
@@ -49,7 +52,7 @@ internal class PcmAudioPlayer {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(mask)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(maxOf(minimum * 2, sampleRate / 5 * channels * 2))
+                .setBufferSizeInBytes(maxOf(minimum, sampleRate / 20 * channels * 2))
                 .setTransferMode(AudioTrack.MODE_STREAM).build()
             applyVolume()
             track?.play()
@@ -68,6 +71,7 @@ internal class PcmAudioPlayer {
                 if (SystemClock.elapsedRealtimeNanos() - dueNs > 180_000_000L) continue
                 val activeTrack = synchronized(this) { track }
                 if (activeTrack != null && activeTrack.state == AudioTrack.STATE_INITIALIZED) {
+                    adjustClockDrift(activeTrack)
                     var offset = 0
                     while (offset < chunk.pcm.size && running.get()) {
                         val written = activeTrack.write(chunk.pcm, offset, chunk.pcm.size - offset, AudioTrack.WRITE_BLOCKING)
@@ -80,10 +84,24 @@ internal class PcmAudioPlayer {
         }
     }
 
+    private fun adjustClockDrift(activeTrack: AudioTrack) {
+        if (Build.VERSION.SDK_INT < 23) return
+        val queued = queue.size
+        val correction = ((queued - 2) * 0.001f).coerceIn(-0.003f, 0.003f)
+        val targetSpeed = 1f + correction
+        if (kotlin.math.abs(targetSpeed - lastPlaybackSpeed) >= 0.0005f) {
+            runCatching {
+                activeTrack.playbackParams = PlaybackParams().setSpeed(targetSpeed).setPitch(1f)
+                lastPlaybackSpeed = targetSpeed
+            }
+        }
+    }
+
     @Synchronized fun stop() {
         queue.clear()
         track?.let { runCatching { it.pause(); it.flush(); it.stop(); it.release() } }
         track = null
+        lastPlaybackSpeed = 1f
     }
     fun close() { stop(); running.set(false); worker.interrupt() }
 }
