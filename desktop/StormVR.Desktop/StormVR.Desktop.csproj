@@ -11,4 +11,7 @@
     <FileVersion>0.1.0.0</FileVersion>
     <RootNamespace>StormVR.Desktop</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
 </Project>
