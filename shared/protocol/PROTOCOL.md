@@ -105,7 +105,12 @@ The Android bitmap eye renderer applies an adjustable radial barrel pre-distorti
 ## Windows procedural stereo test source (alpha)
 
 The Windows companion can optionally generate a procedural 3D test scene instead of capturing the desktop. It renders the scene independently for left and right virtual cameras, offsets the cameras by half of a 64 mm nominal IPD, applies the latest normalized Android orientation quaternion, and packs the two eye images horizontally into one JPEG frame. It announces `layout: "side_by_side"`, so Android crops each eye independently. The scene is a stereo rendering/calibration proof-of-concept; it does not make arbitrary desktop applications stereoscopic and is not an OpenXR runtime or driver. The fixed IPD and projection parameters are initial test values and require headset calibration.
-\n\n## SteamVR mirror capture (Windows alpha)\n\nThe Windows host can optionally capture the visible SteamVR `VR View` window instead of the primary desktop. In this mode `stream_info.source` is `steamvr_mirror_window` and the host uses JPEG capture. The user must keep the SteamVR mirror window open and configure it to display the desired view. This is window capture, not direct compositor texture access; GPU-protected or occluded content may not capture correctly. The current Android SBS path can crop the image only when `stream_info.layout` is `side_by_side`; the mirror source currently announces `mono` unless the separate SBS passthrough option is enabled.\n
+
+
+## SteamVR mirror capture (Windows alpha)
+
+The Windows host can optionally capture the visible SteamVR `VR View` window instead of the primary desktop. In this mode `stream_info.source` is `steamvr_mirror_window` and the host uses JPEG capture. The user must keep the SteamVR mirror window open and configure it to display the desired view. This is window capture, not direct compositor texture access; GPU-protected or occluded content may not capture correctly. The current Android SBS path can crop the image only when `stream_info.layout` is `side_by_side`; the mirror source currently announces `mono` unless the separate SBS passthrough option is enabled.
+
 
 ## Direct SteamVR compositor source (Windows experimental)
 
@@ -116,4 +121,12 @@ This path reads compositor mirror textures rather than capturing the VR View win
 
 ## Desktop audio stream (alpha)
 
-Windows captures the default playback endpoint through WASAPI loopback and sends interleaved PCM signed 16-bit little-endian audio in binary WebSocket packets. The 20-byte SVA1 header contains ASCII magic (4 bytes), sample rate (uint32 little-endian), channel count (uint32 little-endian; mono or stereo), and Unix timestamp in milliseconds (int64 little-endian), followed by PCM payload. Android plays the stream through a low-latency streaming AudioTrack. Audio and video packets share the same WebSocket and are serialized by one send gate to prevent concurrent WebSocket writes. This first implementation uses the Windows default output device and its native sample rate; device selection, resampling, jitter buffering, audio/video clock synchronization, mute/volume controls, and spatial/HRTF rendering remain future work. Physical latency and audio continuity must be tested on the target PC and phone.
+Windows captures the default playback endpoint through WASAPI loopback and sends interleaved PCM signed 16-bit little-endian audio in binary WebSocket packets. The 20-byte SVA1 header contains ASCII magic (4 bytes), sample rate (uint32 little-endian), channel count (uint32 little-endian; mono or stereo), and Unix timestamp in milliseconds (int64 little-endian), followed by PCM payload. Android plays the stream through a low-latency streaming AudioTrack. Audio and video packets share the same WebSocket and are serialized by one send gate to prevent concurrent WebSocket writes. The Windows companion now lists active render endpoints and lets the user select which output device to capture; selecting the default endpoint falls back to the Windows multimedia default. The Android client exposes a volume slider and mute toggle. PCM playback uses a bounded 12-chunk queue and a dedicated audio worker so blocking AudioTrack writes do not stall WebSocket video callbacks; when overloaded, the oldest queued audio chunk is dropped to keep playback near live time. Resampling, clock-drift correction, measured audio/video synchronization, and spatial/HRTF rendering remain future work. Physical latency and audio continuity must be tested on the target PC and phone.
+
+
+## Audio controls milestone (alpha)
+
+- Windows UI enumerates active playback endpoints and captures the selected endpoint through WASAPI loopback.
+- Android UI provides a 0–100% playback volume slider and a mute toggle.
+- Android PCM output uses a bounded queue and a dedicated worker thread; queue overflow discards the oldest chunk rather than accumulating stale audio.
+- SVA1 timestamps are transmitted but are not yet used for clock synchronization. There is no measured A/V sync guarantee, resampler, jitter/clock-drift correction, or HRTF spatializer in this milestone.
