@@ -54,6 +54,8 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import kotlin.concurrent.thread
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 private val Midnight = Color(0xFF080B16)
 private val SurfaceDark = Color(0xFF151D30)
@@ -216,7 +218,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val pendingH264 = ArrayDeque<Pair<ByteArray, Long>>()
     private val videoHandler = Handler(Looper.getMainLooper())
     private data class PendingJpegFrame(val bitmap: Bitmap, val layout: String, val measuredFps: Float)
+    private data class PendingJpegPacket(val bytes: ByteArray, val offset: Int, val timestampMs: Long, val layout: String, val measuredFps: Float, val webSocket: WebSocket)
     private var pendingJpegFrame: PendingJpegFrame? = null
+    private val latestJpegPacket = AtomicReference<PendingJpegPacket?>(null)
+    private val jpegWorkerRunning = AtomicBoolean(false)
     private var reusableLeftEye: Bitmap? = null
     private var reusableRightEye: Bitmap? = null
     private var reusableLeftCanvas: android.graphics.Canvas? = null
@@ -481,34 +486,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     return
                 }
                 if (codec != 1) return
-                val bitmap = BitmapFactory.decodeByteArray(packet, offset, packet.size - offset, jpegDecodeOptions) ?: return
-                val layout = streamLayout
                 val now = android.os.SystemClock.elapsedRealtime()
                 val measuredFps = if (lastFrameAtMs > 0L && now > lastFrameAtMs) 1000f / (now - lastFrameAtMs).toFloat() else streamFps
-                runOnUiThread {
-                    if (socket !== webSocket) return@runOnUiThread
-                    pendingJpegFrame = PendingJpegFrame(bitmap, layout, measuredFps)
-                    if (pendingJpegRunnable == null) {
-                        val delayMs = ((MediaTimeline.toElapsedRealtimeNanos(senderTimestampMs) - android.os.SystemClock.elapsedRealtimeNanos()) / 1000000L).coerceIn(0L, 200L)
-                        val update = Runnable {
-                            val frame = pendingJpegFrame
-                            pendingJpegFrame = null
-                            pendingJpegRunnable = null
-                            if (frame != null && socket === webSocket) {
-                                val eyes = updateJpegEyeBuffers(frame.bitmap, frame.layout)
-                                streamFrame = frame.bitmap
-                                streamLeftEye = eyes.first
-                                streamRightEye = eyes.second
-                                receivedFrames += 1
-                                if (frame.measuredFps > 0f) streamFps = frame.measuredFps
-                                lastFrameAtMs = android.os.SystemClock.elapsedRealtime()
-                                streamCodec = "JPEG"
-                            }
-                        }
-                        pendingJpegRunnable = update
-                        videoHandler.postDelayed(update, delayMs)
-                    }
-                }
+                latestJpegPacket.set(PendingJpegPacket(packet, offset, senderTimestampMs, streamLayout, measuredFps, webSocket))
+                startJpegWorkerIfNeeded()
                 sendStreamFeedback(webSocket, measuredFps)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -518,6 +499,54 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 runOnUiThread { handleSocketLost(webSocket, "Conexão encerrada • tentando novamente") }
             }
         })
+    }
+
+    /** Decode only the newest queued JPEG frame; stale compressed frames are discarded. */
+    private fun startJpegWorkerIfNeeded() {
+        if (!jpegWorkerRunning.compareAndSet(false, true)) return
+        thread(name = "StormVR-JPEG", isDaemon = true) {
+            try {
+                while (true) {
+                    val item = latestJpegPacket.getAndSet(null) ?: break
+                    if (socket !== item.webSocket) continue
+                    val bitmap = BitmapFactory.decodeByteArray(item.bytes, item.offset, item.bytes.size - item.offset, jpegDecodeOptions) ?: continue
+                    if (latestJpegPacket.get() != null || socket !== item.webSocket) {
+                        bitmap.recycle()
+                        continue
+                    }
+                    runOnUiThread {
+                        if (socket !== item.webSocket || latestJpegPacket.get() != null) {
+                            bitmap.recycle()
+                            return@runOnUiThread
+                        }
+                        pendingJpegFrame = PendingJpegFrame(bitmap, item.layout, item.measuredFps)
+                        if (pendingJpegRunnable == null) {
+                            val delayMs = ((MediaTimeline.toElapsedRealtimeNanos(item.timestampMs) - android.os.SystemClock.elapsedRealtimeNanos()) / 1000000L).coerceIn(0L, 200L)
+                            val update = Runnable {
+                                val frame = pendingJpegFrame
+                                pendingJpegFrame = null
+                                pendingJpegRunnable = null
+                                if (frame != null && socket === item.webSocket) {
+                                    val eyes = updateJpegEyeBuffers(frame.bitmap, frame.layout)
+                                    streamFrame = frame.bitmap
+                                    streamLeftEye = eyes.first
+                                    streamRightEye = eyes.second
+                                    receivedFrames += 1
+                                    if (frame.measuredFps > 0f) streamFps = frame.measuredFps
+                                    lastFrameAtMs = android.os.SystemClock.elapsedRealtime()
+                                    streamCodec = "JPEG"
+                                }
+                            }
+                            pendingJpegRunnable = update
+                            videoHandler.postDelayed(update, delayMs)
+                        }
+                    }
+                }
+            } finally {
+                jpegWorkerRunning.set(false)
+                if (latestJpegPacket.get() != null) startJpegWorkerIfNeeded()
+            }
+        }
     }
 
     /** Reuses RGB_565 eye buffers; called on the UI thread to avoid drawing races. */
@@ -554,6 +583,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         pendingJpegRunnable?.let { videoHandler.removeCallbacks(it) }
         pendingJpegRunnable = null
         pendingJpegFrame = null
+        latestJpegPacket.set(null)
         onVideoSurfaceDestroyed()
         pendingH264.clear()
         streamFrame = null
@@ -656,6 +686,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         pendingJpegRunnable?.let { videoHandler.removeCallbacks(it) }
         pendingJpegRunnable = null
         pendingJpegFrame = null
+        latestJpegPacket.set(null)
         onVideoSurfaceDestroyed()
         pendingH264.clear()
         paired = false
