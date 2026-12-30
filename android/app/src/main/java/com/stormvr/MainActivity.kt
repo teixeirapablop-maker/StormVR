@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Paint
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -17,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +51,37 @@ import kotlin.math.sin
 private val Midnight = Color(0xFF080B16)
 private val SurfaceDark = Color(0xFF151D30)
 private val Violet = Color(0xFF8B7CFF)
+
+/** Approximate barrel pre-warp for a phone headset's optical lenses. */
+@Composable
+private fun LensCorrectedEye(bitmap: Bitmap, strength: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val mesh = 32
+        val vertices = FloatArray((mesh + 1) * (mesh + 1) * 2)
+        var index = 0
+        val amount = strength.coerceIn(0f, 0.35f)
+        for (row in 0..mesh) {
+            val ny = row.toFloat() / mesh
+            for (column in 0..mesh) {
+                val nx = column.toFloat() / mesh
+                val dx = (nx - 0.5f) * 2f
+                val dy = (ny - 0.5f) * 2f
+                val radiusSquared = dx * dx + dy * dy
+                val scale = 1f + amount * radiusSquared
+                vertices[index++] = size.width * (0.5f + dx * 0.5f * scale)
+                vertices[index++] = size.height * (0.5f + dy * 0.5f * scale)
+            }
+        }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        drawContext.canvas.nativeCanvas.apply {
+            save()
+            clipRect(0f, 0f, size.width, size.height)
+            drawBitmapMesh(bitmap, mesh, mesh, vertices, 0, null, 0, paint)
+            restore()
+        }
+    }
+}
+
 
 class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var sensors: SensorManager
@@ -380,6 +414,7 @@ private fun HomeScreen(
     var code by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf("normal") }
     var ipd by remember { mutableFloatStateOf(64f) }
+    var lensStrength by remember { mutableFloatStateOf(0.12f) }
     var cinemaMode by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf("Espaço") }
     val environmentColors = when (environment) {
@@ -417,8 +452,8 @@ private fun HomeScreen(
                 ) {
                     val left = if (streamLayout == "side_by_side") streamLeftEye else streamFrame
                     val right = if (streamLayout == "side_by_side") streamRightEye else streamFrame
-                    if (left != null) Image(left.asImageBitmap(), "Olho esquerdo", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
-                    if (right != null) Image(right.asImageBitmap(), "Olho direito", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                    if (left != null) LensCorrectedEye(left, lensStrength, Modifier.weight(1f).fillMaxHeight())
+                    if (right != null) LensCorrectedEye(right, lensStrength, Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -434,6 +469,8 @@ private fun HomeScreen(
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text("IPD ${ipd.roundToInt()} mm", color = Color.White, fontSize = 11.sp)
                 Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
+                Text("Correção das lentes ${(lensStrength * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
+                Slider(value = lensStrength, onValueChange = { lensStrength = it }, valueRange = 0f..0.35f)
             }
         }
     } else {
@@ -488,18 +525,8 @@ private fun HomeScreen(
                             Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = ((ipd - 48f) / 24f * 8f).dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Image(
-                                bitmap = (if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame).asImageBitmap(),
-                                contentDescription = "Imagem para o olho esquerdo",
-                                modifier = Modifier.weight(1f).height(190.dp),
-                                contentScale = ContentScale.Fit
-                            )
-                            Image(
-                                bitmap = (if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame).asImageBitmap(),
-                                contentDescription = "Imagem para o olho direito",
-                                modifier = Modifier.weight(1f).height(190.dp),
-                                contentScale = ContentScale.Fit
-                            )
+                            LensCorrectedEye(if (streamLayout == "side_by_side") streamLeftEye ?: streamFrame else streamFrame, lensStrength, Modifier.weight(1f).height(190.dp))
+                            LensCorrectedEye(if (streamLayout == "side_by_side") streamRightEye ?: streamFrame else streamFrame, lensStrength, Modifier.weight(1f).height(190.dp))
                         }
                     } else {
                         Image(
@@ -518,6 +545,8 @@ private fun HomeScreen(
                     if (viewMode == "vr") {
                         Text("Distância entre lentes (IPD): ${ipd.roundToInt()} mm", color = Color.LightGray, fontSize = 11.sp)
                         Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
+                        Text("Correção óptica: ${(lensStrength * 100).roundToInt()}%", color = Color.LightGray, fontSize = 11.sp)
+                        Slider(value = lensStrength, onValueChange = { lensStrength = it }, valueRange = 0f..0.35f)
                     }
                     if (cinemaMode) {
                         Text("Modo Cinema ativo • tela ampliada em visualização dupla quando VR estiver selecionado.", color = Violet, fontSize = 11.sp)
