@@ -10,6 +10,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
 import android.view.View
+import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -57,6 +58,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var mode by mutableStateOf("gyro")
     private var yaw by mutableFloatStateOf(0f)
     private var pitch by mutableFloatStateOf(0f)
+    private var rawYaw = 0f
+    private var rawPitch = 0f
+    private var yawOffset = 0f
+    private var pitchOffset = 0f
     private var connection by mutableStateOf("PC não conectado")
     private var immersiveActive by mutableStateOf(false)
     private var lastSensorTimestamp = 0L
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
                 HomeScreen(hasGyro, hasRotationVector, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersiveActive,
+                    onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
@@ -80,7 +86,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onModeChange = { mode = it; refreshSensor() },
                     onDrag = { dx, dy ->
                         if (mode == "fake") {
-                            yaw = (yaw + dx * 0.25f).coerceIn(-180f, 180f)
+                            yaw = wrapDegrees(yaw + dx * 0.25f)
                             pitch = (pitch + dy * 0.25f).coerceIn(-85f, 85f)
                             sendTracking()
                         }
@@ -175,24 +181,61 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         if (mode != "gyro") return
         if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
             val rotation = FloatArray(9)
+            val remapped = FloatArray(9)
             val orientation = FloatArray(3)
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
-            SensorManager.getOrientation(rotation, orientation)
-            yaw = Math.toDegrees(orientation[0].toDouble()).toFloat().coerceIn(-180f, 180f)
-            pitch = Math.toDegrees(orientation[1].toDouble()).toFloat().coerceIn(-85f, 85f)
+            val (axisX, axisY) = displayAxes()
+            SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)
+            SensorManager.getOrientation(remapped, orientation)
+            rawYaw = Math.toDegrees(orientation[0].toDouble()).toFloat()
+            rawPitch = Math.toDegrees(orientation[1].toDouble()).toFloat()
+            applyTrackingCalibration()
             sendTracking()
             return
         }
         if (event.sensor.type != Sensor.TYPE_GYROSCOPE) return
         if (lastSensorTimestamp != 0L) {
             val dt = ((event.timestamp - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0f, 0.05f)
-            yaw = (yaw + Math.toDegrees((event.values[1] * dt).toDouble()).toFloat()).coerceIn(-180f, 180f)
-            pitch = (pitch - Math.toDegrees((event.values[0] * dt).toDouble()).toFloat()).coerceIn(-85f, 85f)
+            val (gyroX, gyroY) = remapGyroAxes(event.values[0], event.values[1])
+            rawYaw = wrapDegrees(rawYaw + Math.toDegrees((gyroY * dt).toDouble()).toFloat())
+            rawPitch = (rawPitch - Math.toDegrees((gyroX * dt).toDouble()).toFloat()).coerceIn(-85f, 85f)
+            applyTrackingCalibration()
             sendTracking()
         }
         lastSensorTimestamp = event.timestamp
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun displayAxes(): Pair<Int, Int> = when (windowManager.defaultDisplay.rotation) {
+        Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+        Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+        Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+        else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+    }
+
+    private fun remapGyroAxes(x: Float, y: Float): Pair<Float, Float> = when (windowManager.defaultDisplay.rotation) {
+        Surface.ROTATION_90 -> y to -x
+        Surface.ROTATION_180 -> -x to -y
+        Surface.ROTATION_270 -> -y to x
+        else -> x to y
+    }
+
+    private fun wrapDegrees(value: Float): Float = ((value + 540f) % 360f) - 180f
+
+    private fun applyTrackingCalibration() {
+        yaw = wrapDegrees(rawYaw - yawOffset)
+        pitch = (rawPitch - pitchOffset).coerceIn(-85f, 85f)
+    }
+
+    private fun recenterTracking() {
+        if (mode == "gyro") {
+            yawOffset = rawYaw
+            pitchOffset = rawPitch
+        }
+        yaw = 0f
+        pitch = 0f
+        sendTracking()
+    }
 
     private fun sendTracking() {
         if (!paired) return
@@ -211,6 +254,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 private fun HomeScreen(
     hasGyro: Boolean, hasRotationVector: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
     streamFrame: Bitmap?, receivedFrames: Int, immersive: Boolean,
+    onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
@@ -231,7 +275,7 @@ private fun HomeScreen(
     if (immersive) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             AndroidView(
-                factory = { context -> PanoramaView(context).also(onPanoramaCreated).apply { setEnvironment(environment); setHeadOrientation(yaw, pitch) } },
+                factory = { context -> PanoramaView(context).also { onPanoramaCreated(it); it.onResume() }.apply { setEnvironment(environment); setHeadOrientation(yaw, pitch) } },
                 update = { view -> view.setEnvironment(environment); view.setHeadOrientation(yaw, pitch) },
                 modifier = Modifier.fillMaxSize()
             )
@@ -251,8 +295,9 @@ private fun HomeScreen(
                     Text("Aguardando vídeo do PC...", color = Color.White.copy(alpha = 0.8f))
                 }
             }
-            TextButton(onClick = { onImmersiveChange(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                Text("SAIR DO VR", color = Color.White)
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onRecenter) { Text("RECENTRALIZAR", color = Color.White) }
+                TextButton(onClick = { onImmersiveChange(false) }) { Text("SAIR DO VR", color = Color.White) }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text("IPD ${ipd.roundToInt()} mm", color = Color.White, fontSize = 11.sp)
@@ -357,7 +402,8 @@ private fun HomeScreen(
                     Text("YAW ${yaw.roundToInt()}°    PITCH ${pitch.roundToInt()}°", color = Violet, fontWeight = FontWeight.Bold)
                     Text(if (mode == "gyro") "Mova o celular para olhar ao redor" else "Arraste aqui para simular o movimento", color = Color.Gray, fontSize = 12.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = onRecenter) { Text("Centralizar visão") }
                     FilterChip(selected = mode == "gyro", onClick = { if (hasGyro) onModeChange("gyro") }, enabled = hasGyro, label = { Text("Real") })
                     FilterChip(selected = mode == "fake", onClick = { onModeChange("fake") }, label = { Text("Fake Gyroscope") })
                 }
