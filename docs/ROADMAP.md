@@ -46,11 +46,22 @@
 - [ ] Support user-provided equirectangular 360° panorama assets.
 - [x] Add Android JPEG side-by-side (SBS) frame parsing and separate left/right eye crops when `stream_info.layout` declares `side_by_side`.
 - [x] Add Windows SBS passthrough mode for an already side-by-side source displayed on the desktop (JPEG path; no synthetic depth).
-- [x] Add a Windows procedural 3D stereo test source with separate left/right camera projections driven by phone orientation (JPEG SBS alpha; not an OpenXR runtime or general desktop-to-stereo converter).\n- [x] Add an experimental native OpenVR SteamVR virtual-HMD driver skeleton and phone-pose UDP bridge (Windows CI compilation pending).\n- [x] Add experimental SteamVR VR View window capture as a separate JPEG stream source (fallback).\n- [x] Add native OpenVR client bridge using IVRCompositor::GetMirrorTextureD3D11 for independent left/right mirror textures (Windows CI compile validated).\n- [x] Forward compositor mirror frames to Android as JPEG SBS through the existing SVF1 stream (Windows app CI compile validated).\n- [ ] Validate direct compositor mirror-texture capture on a physical SteamVR PC/GPU and measure end-to-end latency.\n- [ ] Validate OpenXR applications through SteamVR runtime on a physical PC and phone.
+- [x] Add a Windows procedural 3D stereo test source with separate left/right camera projections driven by phone orientation (JPEG SBS alpha; not an OpenXR runtime or general desktop-to-stereo converter).
+- [x] Add an experimental native OpenVR SteamVR virtual-HMD driver skeleton and phone-pose UDP bridge (Windows CI compilation pending).
+- [x] Add experimental SteamVR VR View window capture as a separate JPEG stream source (fallback).
+- [x] Add native OpenVR client bridge using IVRCompositor::GetMirrorTextureD3D11 for independent left/right mirror textures (Windows CI compile validated).
+- [x] Forward compositor mirror frames to Android as JPEG SBS through the existing SVF1 stream (Windows app CI compile validated).
+- [ ] Validate direct compositor mirror-texture capture on a physical SteamVR PC/GPU and measure end-to-end latency.
+- [ ] Validate OpenXR applications through SteamVR runtime on a physical PC and phone.
 - [ ] Add H.264 SBS eye cropping.
 - [x] Add adjustable Android barrel pre-distortion mesh per eye for phone-headset optics (JPEG/bitmap path).
 - [ ] Calibrate optical distortion coefficients against the actual Shinecon lens geometry and validate visually on-device.
-- [x] Add Windows WASAPI loopback capture and Android PCM16 playback over the SVA1 audio stream (alpha, CI validation pending).\n- [ ] Add audio device selection, volume/mute controls, resampling, jitter buffering, and audio/video synchronization.\n- [ ] Add spatial/HRTF audio rendering and validate on target hardware.
+- [x] Add Windows WASAPI loopback capture and Android PCM16 playback over the SVA1 audio stream (alpha, CI validation pending).
+- [x] Add Windows playback endpoint selection for WASAPI loopback capture.
+- [x] Add Android playback volume and mute controls.
+- [x] Move PCM writes to a bounded Android audio worker queue to avoid blocking video callbacks.
+- [ ] Add resampling, jitter/clock-drift correction, and measured audio/video synchronization.
+- [ ] Add spatial/HRTF audio rendering and validate on target hardware.
 
 ## Milestone 4 — Connectivity and release
 - [ ] USB transport.
@@ -62,7 +73,13 @@
 The Android head-tracking path remaps Rotation Vector orientation to the active display rotation, offers manual recentering, and falls back to remapped gyroscope integration. Device-specific axis direction, horizon stability, and drift still require physical validation.
 
 Only mark runtime features complete after implementation and validation on target hardware. A successful CI build proves compilation, not device-to-device behavior.
-\n\nThe Windows stereo test source renders a procedural 3D scene twice per frame with a fixed 64 mm eye separation, packs the independent views as JPEG SBS, and uses the latest validated phone orientation quaternion for camera rotation. It is a test/calibration scene, not an OpenXR HMD driver, 6DoF tracker, or stereo conversion for arbitrary desktop applications.\n\n\nThe OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's orientation quaternion over loopback UDP. OpenXR applications can potentially use it through SteamVR's OpenXR runtime once the driver is installed and selected. The current prototype does not yet capture compositor eye textures for delivery to the phone; this is the next required rendering integration.\n
+
+
+The Windows stereo test source renders a procedural 3D scene twice per frame with a fixed 64 mm eye separation, packs the independent views as JPEG SBS, and uses the latest validated phone orientation quaternion for camera rotation. It is a test/calibration scene, not an OpenXR HMD driver, 6DoF tracker, or stereo conversion for arbitrary desktop applications.
+
+
+The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's orientation quaternion over loopback UDP. OpenXR applications can potentially use it through SteamVR's OpenXR runtime once the driver is installed and selected. The current prototype does not yet capture compositor eye textures for delivery to the phone; this is the next required rendering integration.
+
 
 ## Compositor streaming optimization
 - [x] Pack left/right D3D11 readbacks directly into the final SBS buffer, removing two intermediate eye buffers and an extra full-frame packing pass.
@@ -75,4 +92,11 @@ Only mark runtime features complete after implementation and validation on targe
 - [x] Transport PCM16 audio in timestamped SVA1 binary packets alongside video.
 - [x] Play incoming PCM through Android AudioTrack.
 - [x] Serialize audio and video WebSocket sends through a shared gate.
+- [ ] Measure audio continuity, buffering, and A/V synchronization on the target PC and phone.
+
+
+## Audio controls and playback resilience
+- [x] Enumerate Windows active playback endpoints and select the loopback capture source.
+- [x] Add Android playback volume and mute controls.
+- [x] Use a bounded PCM queue and dedicated playback worker to prevent WebSocket callback stalls.
 - [ ] Measure audio continuity, buffering, and A/V synchronization on the target PC and phone.
