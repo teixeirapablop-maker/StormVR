@@ -22,34 +22,40 @@ import java.net.URL
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.max
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.sqrt
 
-/**
- * CameraX + on-device MediaPipe hand landmark pipeline.
- * Uses KEEP_ONLY_LATEST and a single in-flight inference; stale frames are discarded.
- */
 class HandTrackingCameraController(
     context: Context,
     private val onStatus: (String) -> Unit,
-    private val onHandPosition: (x: Float, y: Float, confidence: Float, timestampNanos: Long) -> Unit
+    private val onHandPosition: (x: Float, y: Float, confidence: Float, timestampNanos: Long) -> Unit,
+    private val onMetrics: (frameAgeMs: Long, fps: Int) -> Unit,
+    private val onGesture: (String) -> Unit
 ) {
+    private data class PendingFrame(val image: MPImage, val bitmaps: List<Bitmap>)
+
     private val appContext = context.applicationContext
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val modelExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val inferenceInFlight = AtomicBoolean(false)
+    private val pendingFrame = AtomicReference<PendingFrame?>(null)
     @Volatile private var landmarker: HandLandmarker? = null
-    private val pendingMpImage = java.util.concurrent.atomic.AtomicReference<MPImage?>(null)
     @Volatile private var closed = false
     private var cameraProvider: ProcessCameraProvider? = null
-    private var boundOwner: LifecycleOwner? = null
-    private var boundPreview: PreviewView? = null
+    private var lastStatus = ""
+    private var lastGestureAtMs = 0L
+    private var fpsWindowStartMs = 0L
+    private var fpsFrameCount = 0
+    private var reportedFps = 0
+
+    private fun status(value: String) {
+        if (value != lastStatus) { lastStatus = value; onStatus(value) }
+    }
 
     fun bind(previewView: PreviewView, owner: LifecycleOwner) {
         if (closed) return
-        boundPreview = previewView
-        boundOwner = owner
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
-        onStatus("Preparando rastreamento local…")
+        status("Preparando rastreamento local…")
         prepareModel {
             if (closed) return@prepareModel
             val providerFuture = ProcessCameraProvider.getInstance(appContext)
@@ -58,9 +64,7 @@ class HandTrackingCameraController(
                 runCatching {
                     val provider = providerFuture.get()
                     cameraProvider = provider
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(previewView.surfaceProvider)
-                    }
+                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                     val analysis = ImageAnalysis.Builder()
                         .setTargetResolution(android.util.Size(480, 360))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -68,8 +72,8 @@ class HandTrackingCameraController(
                     analysis.setAnalyzer(cameraExecutor, ::analyze)
                     provider.unbindAll()
                     provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                    onStatus("Câmera ativa • procurando uma mão")
-                }.onFailure { onStatus("Não foi possível iniciar a câmera: ${it.message ?: "erro"}") }
+                    status("Câmera ativa • procurando uma mão")
+                }.onFailure { status("Não foi possível iniciar a câmera: ${it.message ?: "erro"}") }
             }, androidx.core.content.ContextCompat.getMainExecutor(appContext))
         }
     }
@@ -80,7 +84,7 @@ class HandTrackingCameraController(
             try {
                 val model = File(appContext.filesDir, "hand_landmarker.task")
                 if (!model.exists() || model.length() < 1_000_000L) {
-                    onStatus("Baixando modelo de mão (uma única vez)…")
+                    status("Baixando modelo de mão (uma única vez)…")
                     val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 12000
                         readTimeout = 20000
@@ -100,18 +104,17 @@ class HandTrackingCameraController(
                     .setMinHandDetectionConfidence(0.55f)
                     .setMinHandPresenceConfidence(0.50f)
                     .setMinTrackingConfidence(0.50f)
-                    .setResultListener { result, _ -> handleResult(result) }
+                    .setResultListener { result, timestampMs -> handleResult(result, timestampMs) }
                     .setErrorListener { error ->
-                        pendingMpImage.getAndSet(null)?.close()
-                        inferenceInFlight.set(false)
-                        onStatus("Falha no reconhecimento: ${error.message ?: "erro"}")
+                        releasePendingFrame()
+                        status("Falha no reconhecimento: ${error.message ?: "erro"}")
                     }
                     .build()
                 landmarker = HandLandmarker.createFromOptions(appContext, options)
-                onStatus("Modelo pronto • iniciando câmera")
+                status("Modelo pronto • iniciando câmera")
                 ready()
             } catch (error: Exception) {
-                onStatus("Não foi possível preparar o modelo: ${error.message ?: "erro"}")
+                status("Não foi possível preparar o modelo: ${error.message ?: "erro"}")
             }
         }
     }
@@ -121,25 +124,22 @@ class HandTrackingCameraController(
             proxy.close()
             return
         }
-        var bitmap: Bitmap? = null
+        var source: Bitmap? = null
+        var rotated: Bitmap? = null
         try {
-            bitmap = proxy.toBitmap()
-            val rotated = rotateIfNeeded(bitmap, proxy.imageInfo.rotationDegrees)
+            source = proxy.toBitmap()
+            rotated = rotateIfNeeded(source, proxy.imageInfo.rotationDegrees)
             val image = BitmapImageBuilder(rotated).build()
-            pendingMpImage.getAndSet(image)?.close()
-            val timestamp = SystemClock.elapsedRealtimeNanos()
-            landmarker?.detectAsync(image, timestamp / 1_000_000L)
-            // MediaPipe consumes the MPImage asynchronously. The converted bitmap is independent
-            // of CameraX's buffer, so the ImageProxy can be released immediately.
-            if (rotated !== bitmap) rotated.recycle()
-            bitmap.recycle()
+            val bitmaps = if (rotated === source) listOf(source) else listOf(source, rotated)
+            pendingFrame.getAndSet(PendingFrame(image, bitmaps))?.let(::releaseFrame)
+            val timestampMs = SystemClock.elapsedRealtime()
+            landmarker?.detectAsync(image, timestampMs)
         } catch (error: Exception) {
-            bitmap?.recycle()
+            if (rotated != null && rotated !== source && !rotated.isRecycled) rotated.recycle()
+            if (source != null && !source.isRecycled) source.recycle()
             inferenceInFlight.set(false)
-            onStatus("Frame da câmera ignorado: ${error.message ?: "erro"}")
-        } finally {
-            proxy.close()
-        }
+            status("Frame da câmera ignorado: ${error.message ?: "erro"}")
+        } finally { proxy.close() }
     }
 
     private fun rotateIfNeeded(source: Bitmap, degrees: Int): Bitmap {
@@ -148,39 +148,70 @@ class HandTrackingCameraController(
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
-    private fun handleResult(result: HandLandmarkerResult) {
+    private fun handleResult(result: HandLandmarkerResult, inputTimestampMs: Long) {
         try {
+            val nowMs = SystemClock.elapsedRealtime()
+            val frameAgeMs = (nowMs - inputTimestampMs).coerceAtLeast(0L)
+            updateFps(nowMs)
+            onMetrics(frameAgeMs, reportedFps)
             val hand = result.landmarks().firstOrNull()
-            if (hand == null || hand.size < 18) {
-                onStatus("Câmera ativa • mão não detectada")
+            if (hand == null || hand.size < 21) {
+                status("Câmera ativa • mão não detectada")
                 return
             }
-            // Palm center: average of wrist and the four MCP knuckles, less noisy than fingertips.
-            val points = listOf(hand[0], hand[5], hand[9], hand[13], hand[17])
-            val x = points.map { it.x() }.average().toFloat().coerceIn(0f, 1f)
-            val y = points.map { it.y() }.average().toFloat().coerceIn(0f, 1f)
-            val confidence = 0.90f
+            val palmPoints = listOf(hand[0], hand[5], hand[9], hand[13], hand[17])
+            val x = palmPoints.map { it.x() }.average().toFloat().coerceIn(0f, 1f)
+            val y = palmPoints.map { it.y() }.average().toFloat().coerceIn(0f, 1f)
+            val confidence = result.handedness().firstOrNull()?.firstOrNull()?.score() ?: 0.60f
             onHandPosition(x, y, confidence, SystemClock.elapsedRealtimeNanos())
-            onStatus("Mão rastreada • acompanhamento ativo")
-        } finally {
-            pendingMpImage.getAndSet(null)?.close()
-            inferenceInFlight.set(false)
+
+            val thumb = hand[4]
+            val index = hand[8]
+            val pinchDistance = sqrt(
+                (thumb.x() - index.x()) * (thumb.x() - index.x()) +
+                (thumb.y() - index.y()) * (thumb.y() - index.y())
+            )
+            if (pinchDistance < 0.055f && nowMs - lastGestureAtMs > 700L) {
+                lastGestureAtMs = nowMs
+                onGesture("pinch")
+                status("Pinça detectada • visão recentralizada")
+            } else {
+                status("Mão rastreada • ${frameAgeMs} ms • $reportedFps FPS")
+            }
+        } finally { releasePendingFrame() }
+    }
+
+    private fun updateFps(nowMs: Long) {
+        if (fpsWindowStartMs == 0L) fpsWindowStartMs = nowMs
+        fpsFrameCount++
+        val elapsed = nowMs - fpsWindowStartMs
+        if (elapsed >= 1000L) {
+            reportedFps = (fpsFrameCount * 1000f / elapsed).toInt()
+            fpsFrameCount = 0
+            fpsWindowStartMs = nowMs
         }
+    }
+
+    private fun releaseFrame(frame: PendingFrame) {
+        runCatching { frame.image.close() }
+        frame.bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+    }
+
+    private fun releasePendingFrame() {
+        pendingFrame.getAndSet(null)?.let(::releaseFrame)
+        inferenceInFlight.set(false)
     }
 
     fun stop() {
         cameraProvider?.unbindAll()
         cameraProvider = null
-        boundOwner = null
-        boundPreview = null
-        inferenceInFlight.set(false)
+        releasePendingFrame()
     }
 
     fun close() {
         if (closed) return
         closed = true
         stop()
-        runCatching { pendingMpImage.getAndSet(null)?.close() }
         runCatching { landmarker?.close() }
         landmarker = null
         cameraExecutor.shutdownNow()
@@ -188,7 +219,6 @@ class HandTrackingCameraController(
     }
 
     companion object {
-        private const val MODEL_URL =
-            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+        private const val MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
     }
 }
