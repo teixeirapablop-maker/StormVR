@@ -112,13 +112,13 @@ public sealed class MainForm : Form
     private void SetStatus(string value)
     {
         if (IsDisposed) return;
-        if (InvokeRequired) { BeginInvoke(() => _status.Text = value); return; }
+        if (InvokeRequired) { BeginInvoke(new Action(() => _status.Text = value)); return; }
         _status.Text = value;
     }
     private void SetTracking(string value)
     {
         if (IsDisposed) return;
-        if (InvokeRequired) { BeginInvoke(() => _tracking.Text = value); return; }
+        if (InvokeRequired) { BeginInvoke(new Action(() => _tracking.Text = value)); return; }
         _tracking.Text = value;
     }
     private static string GetLocalAddress()
