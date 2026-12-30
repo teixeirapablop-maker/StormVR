@@ -346,6 +346,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                                         }
                                     }
                                     },
+                                    { handTrackingEngine.onTrackingLost() },
                                     { ageMs, fps -> runOnUiThread { handTrackingLatencyMs = ageMs.toInt(); handTrackingFps = fps } },
                                     { gesture -> if (gesture == "pinch") runOnUiThread { if (mode == "hand") recenterTracking() } }
                                 )
@@ -1286,7 +1287,10 @@ private fun HomeScreen(
                             FilterChip(selected = handInvertX, onClick = { handInvertX = !handInvertX }, label = { Text("Inverter horizontal") })
                             FilterChip(selected = handInvertY, onClick = { handInvertY = !handInvertY }, label = { Text("Inverter vertical") })
                         }
-                        TextButton(onClick = { handHorizontal = 58f; handVertical = 42f; handInvertX = false; handInvertY = false; handResponse = 1 }) { Text("RESTAURAR CALIBRAÇÃO", color = Violet, fontSize = 10.sp) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onRecenter, modifier = Modifier.weight(1f)) { Text("Calibrar centro da mão") }
+                            TextButton(onClick = { handHorizontal = 58f; handVertical = 42f; handInvertX = false; handInvertY = false; handResponse = 1 }) { Text("RESTAURAR", color = Violet, fontSize = 10.sp) }
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
