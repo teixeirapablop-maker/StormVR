@@ -112,14 +112,15 @@ The current H.264 target is 640 pixels wide and 15 FPS at approximately 2.5 Mbps
 After receiving video, Android may send a periodic `stream_feedback` text message (approximately every two seconds):
 
 ```json
-{ "version": 1, "type": "stream_feedback", "clientFps": 12.5, "maxWidth": 960, "timestampMs": 123456 }
+{ "version": 1, "type": "stream_feedback", "clientFps": 12.5, "maxWidth": 960, "clientRttMs": 34.0, "clientJitterMs": 3.2, "timestampMs": 123456 }
 ```
 
-- `clientFps`: measured frame arrival rate at the Android client, not a network bandwidth or end-to-end latency measurement.
+- `clientFps`: measured frame arrival rate at the Android client.
 - `maxWidth`: requested JPEG width ceiling (320–1280).
-- Windows maps the reported receive rate to conservative JPEG profiles: below 8 FPS uses up to 480 px / quality 42 / 6.25 FPS; below 11 FPS uses up to 720 px / quality 52 / about 9 FPS; otherwise it uses the requested width / quality 62 / about 12 FPS.
-- This first adaptive loop applies to JPEG fallback only. H.264 currently keeps its negotiated encoder settings; feedback is accepted for telemetry but does not reconfigure the running encoder.
-- Profiles are alpha heuristics and require real Wi-Fi and device testing before tuning.
+- `clientRttMs`: smoothed round-trip time from an echoed application heartbeat, measured entirely on Android's monotonic clock. It is not one-way video latency.
+- `clientJitterMs`: smoothed absolute variation between successive RTT samples.
+- Windows degrades the stream when receive FPS is low or RTT/jitter are high. JPEG uses the low/medium/high width, quality, and cadence profiles. H.264 retains its negotiated resolution and bitrate but now adjusts capture cadence using the same feedback-driven frame interval (roughly 6–12 FPS).
+- These metrics are alpha heuristics, not available bandwidth or end-to-end glass-to-glass latency. They require real Wi-Fi and USB device testing before tuning.
 
 
 ## Android headset optics (alpha)
