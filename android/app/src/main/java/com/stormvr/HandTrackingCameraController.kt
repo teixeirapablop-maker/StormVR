@@ -44,6 +44,7 @@ class HandTrackingCameraController(
     private var cameraProvider: ProcessCameraProvider? = null
     private var lastStatus = ""
     private var lastGestureAtMs = 0L
+    private var pinchWasActive = false
     private var fpsWindowStartMs = 0L
     private var fpsFrameCount = 0
     private var reportedFps = 0
@@ -137,7 +138,7 @@ class HandTrackingCameraController(
         } catch (error: Exception) {
             if (rotated != null && rotated !== source && !rotated.isRecycled) rotated.recycle()
             if (source != null && !source.isRecycled) source.recycle()
-            inferenceInFlight.set(false)
+            releasePendingFrame()
             status("Frame da câmera ignorado: ${error.message ?: "erro"}")
         } finally { proxy.close() }
     }
@@ -156,6 +157,7 @@ class HandTrackingCameraController(
             onMetrics(frameAgeMs, reportedFps)
             val hand = result.landmarks().firstOrNull()
             if (hand == null || hand.size < 21) {
+                pinchWasActive = false
                 status("Câmera ativa • mão não detectada")
                 return
             }
@@ -171,13 +173,15 @@ class HandTrackingCameraController(
                 (thumb.x() - index.x()) * (thumb.x() - index.x()) +
                 (thumb.y() - index.y()) * (thumb.y() - index.y())
             )
-            if (pinchDistance < 0.055f && nowMs - lastGestureAtMs > 700L) {
+            val pinchActive = pinchDistance < 0.055f
+            if (pinchActive && !pinchWasActive && nowMs - lastGestureAtMs > 700L) {
                 lastGestureAtMs = nowMs
                 onGesture("pinch")
                 status("Pinça detectada • visão recentralizada")
             } else {
                 status("Mão rastreada • ${frameAgeMs} ms • $reportedFps FPS")
             }
+            pinchWasActive = pinchActive
         } finally { releasePendingFrame() }
     }
 
@@ -205,7 +209,6 @@ class HandTrackingCameraController(
     fun stop() {
         cameraProvider?.unbindAll()
         cameraProvider = null
-        releasePendingFrame()
     }
 
     fun close() {
@@ -214,6 +217,7 @@ class HandTrackingCameraController(
         stop()
         runCatching { landmarker?.close() }
         landmarker = null
+        releasePendingFrame()
         cameraExecutor.shutdownNow()
         modelExecutor.shutdownNow()
     }
