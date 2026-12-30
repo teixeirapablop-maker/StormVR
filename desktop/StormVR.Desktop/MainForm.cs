@@ -18,6 +18,8 @@ internal sealed record AudioDeviceChoice(string Name, string Id);
 public sealed class MainForm : Form
 {
     private const int Port = 8765;
+    private const int DiscoveryPort = 8764;
+    private const string DiscoveryRequest = "STORMVR_DISCOVER_V1";
     private const string Route = "/stormvr/";
     private static readonly SemaphoreSlim SocketSendGate = new(1, 1);
     private readonly Label _status;
@@ -88,7 +90,8 @@ public sealed class MainForm : Form
         try
         {
             _listener.Start(16);
-            SetStatus($"Servidor ativo na porta {Port} • aguardando celular");
+            _ = RunDiscoveryListener(_shutdown.Token);
+            SetStatus($"Servidor ativo na porta {Port} • descoberta automática ativa");
             while (!_shutdown.IsCancellationRequested)
             {
                 var client = await _listener.AcceptTcpClientAsync(_shutdown.Token);
@@ -566,6 +569,64 @@ public sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         if (InvokeRequired) { BeginInvoke(new Action(() => SetTracking(value))); return; }
         _tracking.Text = value;
+    }
+
+    private async Task RunDiscoveryListener(CancellationToken token)
+    {
+        try
+        {
+            using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+            while (!token.IsCancellationRequested)
+            {
+                var request = await udp.ReceiveAsync(token);
+                if (!Encoding.UTF8.GetString(request.Buffer).Equals(DiscoveryRequest, StringComparison.Ordinal))
+                    continue;
+
+                var hostIp = FindHostAddressForClient(request.RemoteEndPoint.Address);
+                if (hostIp is null) continue;
+                var response = JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    version = 1,
+                    type = "discovery_response",
+                    hostIp,
+                    port = Port,
+                    hostName = Environment.MachineName
+                });
+                await udp.SendAsync(response, request.RemoteEndPoint, token);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) when (token.IsCancellationRequested) { }
+        catch (SocketException ex) when (!token.IsCancellationRequested)
+        {
+            SetStatus($"Descoberta UDP indisponível: {ex.Message} • conexão manual continua ativa");
+        }
+    }
+
+    private static string? FindHostAddressForClient(IPAddress remoteAddress)
+    {
+        try
+        {
+            var remote = remoteAddress.GetAddressBytes();
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up &&
+                    n.NetworkInterfaceType != NetworkInterfaceType.Loopback))
+            {
+                foreach (var address in adapter.GetIPProperties().UnicastAddresses)
+                {
+                    if (address.Address.AddressFamily != AddressFamily.InterNetwork || address.IPv4Mask is null)
+                        continue;
+                    var local = address.Address.GetAddressBytes();
+                    var mask = address.IPv4Mask.GetAddressBytes();
+                    var sameSubnet = true;
+                    for (var i = 0; i < 4; i++)
+                        if ((local[i] & mask[i]) != (remote[i] & mask[i])) { sameSubnet = false; break; }
+                    if (sameSubnet) return address.Address.ToString();
+                }
+            }
+            return null;
+        }
+        catch { return null; }
     }
 
     private static string GetConnectionAddresses()
