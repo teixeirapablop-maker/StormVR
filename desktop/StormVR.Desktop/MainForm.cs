@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Drawing.Imaging;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -121,8 +122,40 @@ public sealed class MainForm : Form
                         SetStatus(paired ? "Celular pareado • iniciando transmissão da tela" : "Código incorreto • tentativa recusada");
                         if (paired)
                         {
-                            await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
-                            _ = StreamDesktop(socket, token);
+                            var requestedCodecs = root.TryGetProperty("videoCodecs", out var codecs) && codecs.ValueKind == JsonValueKind.Array
+                                ? codecs.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()).ToArray()
+                                : [];
+                            if (requestedCodecs.Contains("h264", StringComparer.OrdinalIgnoreCase))
+                            {
+                                var bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 640, 360);
+                                var width = Math.Min(640, bounds.Width) & ~1;
+                                var height = Math.Max(2, (int)Math.Round(bounds.Height * (width / (double)bounds.Width)) & ~1);
+                                var encoder = FfmpegH264Encoder.TryStart(width, height, async accessUnit =>
+                                {
+                                    if (accessUnit.Length > 1500000 || socket.State != WebSocketState.Open) return;
+                                    var packet = new byte[16 + accessUnit.Length];
+                                    packet[0] = (byte)'S'; packet[1] = (byte)'V'; packet[2] = (byte)'F'; packet[3] = (byte)'1';
+                                    packet[4] = 2;
+                                    BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(8, 8), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                                    Buffer.BlockCopy(accessUnit, 0, packet, 16, accessUnit.Length);
+                                    await socket.SendAsync(new ArraySegment<byte>(packet), WebSocketMessageType.Binary, true, token);
+                                });
+                                if (encoder is not null)
+                                {
+                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "h264", width, height, targetFps = 15 }, token);
+                                    _ = StreamDesktopH264(socket, token, encoder, width, height);
+                                }
+                                else
+                                {
+                                    await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
+                                    _ = StreamDesktop(socket, token);
+                                }
+                            }
+                            else
+                            {
+                                await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", targetFps = 12, maxWidth = 960 }, token);
+                                _ = StreamDesktop(socket, token);
+                            }
                         }
                     }
                     else if (type == "tracking_sample" && paired && TryReadQuaternion(root, out var x, out var y, out var z, out var w))
@@ -173,6 +206,55 @@ public sealed class MainForm : Form
             catch (IOException) { return; }
             catch (Exception) { await Task.Delay(500, token); }
         }
+    }
+
+    private static async Task StreamDesktopH264(WebSocket socket, CancellationToken token, FfmpegH264Encoder encoder, int width, int height)
+    {
+        await using (encoder)
+        {
+            while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
+            {
+                try
+                {
+                    var frame = CaptureDesktopBgr24(width, height);
+                    await encoder.WriteFrameAsync(frame, token);
+                    await Task.Delay(66, token);
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception) { return; }
+            }
+        }
+    }
+
+    private static byte[] CaptureDesktopBgr24(int width, int height)
+    {
+        var bounds = Screen.PrimaryScreen?.Bounds ?? throw new InvalidOperationException("Nenhuma tela disponível");
+        using var source = new Bitmap(bounds.Width, bounds.Height);
+        using (var graphics = Graphics.FromImage(source))
+            graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size);
+
+        using var scaled = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using (var graphics = Graphics.FromImage(scaled))
+        {
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+            graphics.DrawImage(source, 0, 0, width, height);
+        }
+
+        var rect = new Rectangle(0, 0, width, height);
+        var locked = scaled.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var rowBytes = width * 3;
+            var output = new byte[rowBytes * height];
+            var row = new byte[rowBytes];
+            for (var y = 0; y < height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(locked.Scan0, y * locked.Stride), row, 0, rowBytes);
+                Buffer.BlockCopy(row, 0, output, y * rowBytes, rowBytes);
+            }
+            return output;
+        }
+        finally { scaled.UnlockBits(locked); }
     }
 
     private static byte[] CaptureDesktopJpeg(int maxWidth, long quality)
