@@ -31,7 +31,7 @@ ffmpeg -hide_banner -encoders | findstr h264_mf
 ffmpeg -hide_banner -bsfs | findstr h264_metadata
 ```
 
-StormVR does not bundle FFmpeg yet. Use a Windows FFmpeg build whose license and redistribution terms you have checked. H.264 runtime behavior still requires testing on the actual PC and Android phone; CI only validates compilation.
+The Windows CI packaging workflow downloads a pinned BtbN LGPL shared FFmpeg build, checks that `h264_mf`, `h264_metadata`, and `dump_extra` are present, and places the executable plus its DLLs in the `ffmpeg` subfolder beside StormVR. The installer and portable ZIP are published as workflow artifacts. The FFmpeg binaries remain third-party components; see `ffmpeg/THIRD-PARTY-NOTICE.txt` in the package and the upstream notices. H.264 runtime behavior still requires testing on the actual PC and Android phone; CI validates packaging and encoder availability, not live video playback.
 
 ## Current limitations
 
@@ -39,4 +39,5 @@ StormVR does not bundle FFmpeg yet. Use a Windows FFmpeg build whose license and
 - JPEG fallback remains available (up to 960 px wide, target 12 FPS).
 - Desktop capture currently targets the primary display.
 - Tracking currently sends an approximate yaw/pitch quaternion; it is not full 6DoF tracking or a calibrated sensor-fusion solution.
-- H.264 encoding/decoding, adaptive bitrate, stereoscopic rendering, lens correction, spatial audio, and USB transport are not implemented yet.
+- H.264 is integrated experimentally; end-to-end runtime behavior still requires physical testing.
+- Adaptive bitrate, stereoscopic depth, lens correction, spatial audio, and USB transport are not implemented yet.
