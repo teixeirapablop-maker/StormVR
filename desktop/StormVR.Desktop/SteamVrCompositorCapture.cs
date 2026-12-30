@@ -33,7 +33,7 @@ internal sealed class SteamVrCompositorCapture : IDisposable
             WorkingDirectory = Path.GetDirectoryName(executable)!
         };
         var process = Process.Start(start) ?? throw new InvalidOperationException("Não foi possível iniciar a ponte do compositor.");
-        var client = new TcpClient { NoDelay = true };
+        TcpClient? connectedClient = null;
         try
         {
             var deadline = DateTime.UtcNow.AddSeconds(20);
@@ -42,18 +42,24 @@ internal sealed class SteamVrCompositorCapture : IDisposable
                 token.ThrowIfCancellationRequested();
                 if (process.HasExited)
                     throw new InvalidOperationException($"A ponte SteamVR encerrou com código {process.ExitCode}. Verifique se o SteamVR está aberto e o compositor ativo.");
+                var attempt = new TcpClient { NoDelay = true };
                 try
                 {
-                    await client.ConnectAsync(System.Net.IPAddress.Loopback, 8767, token);
-                    return new SteamVrCompositorCapture(process, client);
+                    await attempt.ConnectAsync(System.Net.IPAddress.Loopback, 8767, token);
+                    connectedClient = attempt;
+                    return new SteamVrCompositorCapture(process, connectedClient);
                 }
-                catch (SocketException) { await Task.Delay(250, token); }
+                catch (SocketException)
+                {
+                    attempt.Dispose();
+                    await Task.Delay(250, token);
+                }
             }
             throw new TimeoutException("A ponte do compositor não abriu a conexão local em 20 segundos.");
         }
         catch
         {
-            client.Dispose();
+            connectedClient?.Dispose();
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             process.Dispose();
             throw;
