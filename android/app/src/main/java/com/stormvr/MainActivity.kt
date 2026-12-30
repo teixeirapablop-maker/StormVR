@@ -8,8 +8,10 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var yaw by mutableFloatStateOf(0f)
     private var pitch by mutableFloatStateOf(0f)
     private var connection by mutableStateOf("PC não conectado")
+    private var immersive by mutableStateOf(false)
     private var lastSensorTimestamp = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,9 +65,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         mode = if (hasGyro) "gyro" else "fake"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = Midnight, surface = SurfaceDark)) {
-                HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames,
+                HomeScreen(hasGyro, mode, yaw, pitch, connection, streamFrame, receivedFrames, immersive,
                     onConnect = ::connectToHost,
                     onDisconnect = ::disconnectHost,
+                    onImmersiveChange = ::setImmersive,
                     onModeChange = { mode = it; refreshSensor() },
                     onDrag = { dx, dy ->
                         if (mode == "fake") {
@@ -74,6 +78,20 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         }
                     })
             }
+        }
+    }
+
+    private fun setImmersive(enabled: Boolean) {
+        immersive = enabled
+        window.decorView.systemUiVisibility = if (enabled) {
+            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        } else {
+            View.SYSTEM_UI_FLAG_VISIBLE
         }
     }
 
@@ -166,8 +184,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 @Composable
 private fun HomeScreen(
     hasGyro: Boolean, mode: String, yaw: Float, pitch: Float, connection: String,
-    streamFrame: Bitmap?, receivedFrames: Int,
-    onConnect: (String, String) -> Unit, onDisconnect: () -> Unit,
+    streamFrame: Bitmap?, receivedFrames: Int, immersive: Boolean,
+    onConnect: (String, String) -> Unit, onDisconnect: () -> Unit, onImmersiveChange: (Boolean) -> Unit,
     onModeChange: (String) -> Unit, onDrag: (Float, Float) -> Unit
 ) {
     var ip by remember { mutableStateOf("") }
@@ -175,6 +193,30 @@ private fun HomeScreen(
     var viewMode by remember { mutableStateOf("normal") }
     var ipd by remember { mutableFloatStateOf(64f) }
     var cinemaMode by remember { mutableStateOf(false) }
+    BackHandler(enabled = immersive) { onImmersiveChange(false) }
+    if (immersive) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            if (streamFrame != null) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = ((ipd - 48f) / 24f * 18f).dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(streamFrame.asImageBitmap(), "Olho esquerdo", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                    Image(streamFrame.asImageBitmap(), "Olho direito", Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Fit)
+                }
+            } else {
+                Text("Aguardando vídeo do PC...", color = Color.White)
+            }
+            TextButton(onClick = { onImmersiveChange(false) }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                Text("SAIR DO VR", color = Color.White)
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Text("IPD ${ipd.roundToInt()} mm", color = Color.White, fontSize = 11.sp)
+                Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
+            }
+        }
+    } else {
     Column(Modifier.fillMaxSize().background(Midnight).verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("STORMVR", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
         Text("YOUR VR SPACE", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -240,6 +282,11 @@ private fun HomeScreen(
                     if (cinemaMode) {
                         Text("Modo Cinema ativo • tela ampliada em visualização dupla quando VR estiver selecionado.", color = Violet, fontSize = 11.sp)
                     }
+                    if (viewMode == "vr") {
+                        Button(onClick = { onImmersiveChange(true) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("ENTRAR NO VISOR VR")
+                        }
+                    }
                 } else {
                     Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                         Text("Conecte ao StormVR Desktop para receber a tela.", color = Color.Gray, fontSize = 12.sp)
@@ -268,5 +315,6 @@ private fun HomeScreen(
             }
         }
         Text("StormVR • VR preview alpha • imagem duplicada para os dois olhos (sem profundidade 3D)", color = Color.Gray, fontSize = 11.sp)
+     }
     }
 }
