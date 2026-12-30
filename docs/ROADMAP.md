@@ -112,3 +112,11 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [x] Display active Windows Wi-Fi and USB/RNDIS IPv4 addresses with periodic refresh.
 - [x] Document Android USB tethering setup and manual IP fallback.
 - [ ] Validate USB tethering, pairing, tracking, video, and audio on the target Android phone and Windows PC.
+
+
+## Automatic host discovery milestone (alpha)
+- [x] Windows UDP discovery responder on port 8764 with same-subnet IPv4 selection.
+- [x] Android broadcast discovery over active IPv4 interface broadcast addresses and global broadcast.
+- [x] Display discovered PC address and let the user populate the manual IP field.
+- [x] Keep six-digit pairing as a separate explicit security step; discovery does not disclose credentials.
+- [ ] Validate discovery over Wi-Fi and Android USB tethering on physical devices and test Windows Firewall behavior.
