@@ -51,6 +51,12 @@ internal class StereoH264View(
     }
     fun setLensStrength(value: Float) { renderer.lensStrength = value.coerceIn(0f, 0.35f) }
     fun setIpd(value: Float) { renderer.ipd = value.coerceIn(48f, 72f) }
+    fun setLensCenters(leftX: Float, leftY: Float, rightX: Float, rightY: Float) {
+        renderer.leftCenterX = leftX.coerceIn(-0.12f, 0.12f)
+        renderer.leftCenterY = leftY.coerceIn(-0.12f, 0.12f)
+        renderer.rightCenterX = rightX.coerceIn(-0.12f, 0.12f)
+        renderer.rightCenterY = rightY.coerceIn(-0.12f, 0.12f)
+    }
 
     override fun onFrameAvailable(surfaceTexture: SurfaceTexture?) {
         framePending.set(true)
@@ -71,6 +77,10 @@ internal class StereoH264View(
         @Volatile var sideBySide = false
         @Volatile var lensStrength = 0.12f
         @Volatile var ipd = 64f
+        @Volatile var leftCenterX = 0f
+        @Volatile var leftCenterY = 0f
+        @Volatile var rightCenterX = 0f
+        @Volatile var rightCenterY = 0f
         private var program = 0
         private var textureId = 0
         private var surfaceTexture: SurfaceTexture? = null
@@ -80,6 +90,7 @@ internal class StereoH264View(
         private var eyeOffsetHandle = 0
         private var eyeScaleHandle = 0
         private var warpHandle = 0
+        private var lensCenterHandle = 0
         private var textureMatrixHandle = 0
         private var vertices: FloatBuffer? = null
         private var viewWidth = 1
@@ -103,10 +114,11 @@ internal class StereoH264View(
                 uniform float uEyeOffset;
                 uniform float uEyeScale;
                 uniform float uWarp;
+                uniform vec2 uLensCenter;
                 void main() {
-                    vec2 p = (vUv - vec2(0.5)) * 2.0;
+                    vec2 p = (vUv - uLensCenter) * 2.0;
                     float r2 = dot(p, p);
-                    vec2 warped = vec2(0.5) + p * (0.5 + uWarp * r2 * 0.5);
+                    vec2 warped = uLensCenter + p * (0.5 + uWarp * r2 * 0.5);
                     if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0) {
                         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
                     } else {
@@ -129,6 +141,7 @@ internal class StereoH264View(
             eyeOffsetHandle = GLES20.glGetUniformLocation(program, "uEyeOffset")
             eyeScaleHandle = GLES20.glGetUniformLocation(program, "uEyeScale")
             warpHandle = GLES20.glGetUniformLocation(program, "uWarp")
+            lensCenterHandle = GLES20.glGetUniformLocation(program, "uLensCenter")
             textureMatrixHandle = GLES20.glGetUniformLocation(program, "uTextureMatrix")
 
             val data = floatArrayOf(
@@ -197,11 +210,13 @@ internal class StereoH264View(
             GLES20.glViewport(inset, 0, eyeWidth, viewHeight)
             GLES20.glUniform1f(eyeOffsetHandle, 0f)
             GLES20.glUniform1f(eyeScaleHandle, scale)
+            GLES20.glUniform2f(lensCenterHandle, 0.5f + leftCenterX, 0.5f + leftCenterY)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
             GLES20.glViewport(inset + eyeWidth, 0, eyeWidth, viewHeight)
             GLES20.glUniform1f(eyeOffsetHandle, if (sideBySide) 0.5f else 0f)
             GLES20.glUniform1f(eyeScaleHandle, scale)
+            GLES20.glUniform2f(lensCenterHandle, 0.5f + rightCenterX, 0.5f + rightCenterY)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GLES20.glDisableVertexAttribArray(positionHandle)
             GLES20.glDisableVertexAttribArray(uvHandle)
