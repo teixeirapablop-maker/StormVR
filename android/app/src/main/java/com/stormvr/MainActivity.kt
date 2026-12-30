@@ -501,6 +501,28 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         })
     }
 
+    /** Reject malformed or unexpectedly huge JPEG payloads before allocating the pixel buffer. */
+    private fun decodeJpegSafely(item: PendingJpegPacket): Bitmap? {
+        val length = item.bytes.size - item.offset
+        if (item.offset < 0 || length <= 0 || length > 16 * 1024 * 1024) return null
+        return try {
+            jpegDecodeOptions.inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(item.bytes, item.offset, length, jpegDecodeOptions)
+            val width = jpegDecodeOptions.outWidth
+            val height = jpegDecodeOptions.outHeight
+            if (width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
+                width.toLong() * height.toLong() > 12_000_000L) return null
+            jpegDecodeOptions.inJustDecodeBounds = false
+            BitmapFactory.decodeByteArray(item.bytes, item.offset, length, jpegDecodeOptions)
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        } finally {
+            jpegDecodeOptions.inJustDecodeBounds = false
+        }
+    }
+
     /** Decode only the newest queued JPEG frame; stale compressed frames are discarded. */
     private fun startJpegWorkerIfNeeded() {
         if (!jpegWorkerRunning.compareAndSet(false, true)) return
@@ -509,7 +531,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 while (true) {
                     val item = latestJpegPacket.getAndSet(null) ?: break
                     if (socket !== item.webSocket) continue
-                    val bitmap = BitmapFactory.decodeByteArray(item.bytes, item.offset, item.bytes.size - item.offset, jpegDecodeOptions) ?: continue
+                    val bitmap = decodeJpegSafely(item) ?: continue
                     if (latestJpegPacket.get() != null || socket !== item.webSocket) {
                         bitmap.recycle()
                         continue
