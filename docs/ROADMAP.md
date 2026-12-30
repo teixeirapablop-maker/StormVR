@@ -219,3 +219,11 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - RGB_565 usa aproximadamente 2 bytes por pixel, contra 4 bytes por pixel em ARGB_8888, reduzindo aproximadamente pela metade a memória do bitmap decodificado.
 - As opções de decodificação são mantidas e reutilizadas em vez de alocar um objeto de configuração por quadro.
 - O caminho SBS ainda cria recortes por olho para o renderizador de malha; a redução de alocações desses recortes e a medição de pressão de memória/FPS em aparelho real permanecem como trabalho futuro.
+
+
+## Reutilização dos buffers de vídeo JPEG SBS (implementada em código)
+- O caminho JPEG Side-by-Side deixou de criar dois novos bitmaps recortados a cada quadro.
+- Dois buffers RGB_565 persistentes são criados apenas quando a resolução muda e recebem os recortes esquerdo/direito por desenho Canvas no thread principal.
+- A atualização dos buffers ocorre no mesmo thread usado pelo desenho Compose, evitando escrita concorrente enquanto a UI renderiza o quadro anterior.
+- O token do quadro invalida o desenho mesmo quando os objetos Bitmap são reutilizados; a malha óptica continua em cache e não é recalculada por quadro.
+- Isso reduz alocações e pressão de coleta de lixo no fluxo SBS JPEG. O bitmap completo decodificado ainda é mantido para o preview 2D; medições reais de memória, FPS, temperatura e estabilidade no Shinecon permanecem pendentes.
