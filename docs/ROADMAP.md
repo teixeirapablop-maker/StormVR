@@ -179,3 +179,12 @@ The OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's 
 - [ ] Measure glass-to-glass latency and thermal/performance impact during sustained H.264 playback.
 
 - [x] Allow Windows to encode an already-SBS desktop input as H.264 and preserve `layout: side_by_side` through adaptive encoder restarts and JPEG fallback.
+
+
+## Per-eye optical calibration milestone (alpha)
+- [x] Add separate horizontal and vertical optical-center offsets for each eye.
+- [x] Apply each eye's radial pre-warp around its own optical center.
+- [x] Expose per-eye controls in the immersive calibration panel.
+- [x] Add a reset action for lens centers, radial strength, and IPD.
+- [ ] Validate optical center values, distortion direction, eye alignment, and comfort on the physical Shinecon headset.
+- [ ] Persist calibration values per device after physical validation.
