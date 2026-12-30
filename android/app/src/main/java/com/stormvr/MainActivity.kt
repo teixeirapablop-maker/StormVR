@@ -692,6 +692,10 @@ private fun HomeScreen(
     var viewMode by remember { mutableStateOf("normal") }
     var ipd by remember { mutableFloatStateOf(64f) }
     var lensStrength by remember { mutableFloatStateOf(0.12f) }
+    var leftLensX by remember { mutableFloatStateOf(0f) }
+    var leftLensY by remember { mutableFloatStateOf(0f) }
+    var rightLensX by remember { mutableFloatStateOf(0f) }
+    var rightLensY by remember { mutableFloatStateOf(0f) }
     var cinemaMode by remember { mutableStateOf(false) }
     var environment by remember { mutableStateOf("Espaço") }
     val environmentColors = when (environment) {
@@ -715,6 +719,7 @@ private fun HomeScreen(
                             setLayout(streamLayout == "side_by_side")
                             setLensStrength(lensStrength)
                             setIpd(ipd)
+                            setLensCenters(leftLensX, leftLensY, rightLensX, rightLensY)
                         }
                     },
                     update = { view ->
@@ -722,6 +727,7 @@ private fun HomeScreen(
                         view.setLayout(streamLayout == "side_by_side")
                         view.setLensStrength(lensStrength)
                         view.setIpd(ipd)
+                        view.setLensCenters(leftLensX, leftLensY, rightLensX, rightLensY)
                     },
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.72f).padding(vertical = 8.dp)
                 )
@@ -747,11 +753,30 @@ private fun HomeScreen(
                 TextButton(onClick = onRecenter) { Text("RECENTRALIZAR", color = Color.White) }
                 TextButton(onClick = { onImmersiveChange(false) }) { Text("SAIR DO VR", color = Color.White) }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 24.dp, vertical = 8.dp)) {
-                Text("IPD ${ipd.roundToInt()} mm", color = Color.White, fontSize = 11.sp)
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 300.dp)
+                    .background(Color(0xDD090D1A)).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("CALIBRAÇÃO DAS LENTES", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = {
+                        leftLensX = 0f; leftLensY = 0f; rightLensX = 0f; rightLensY = 0f
+                        lensStrength = 0.12f; ipd = 64f
+                    }) { Text("REDEFINIR", color = Violet, fontSize = 10.sp) }
+                }
+                Text("IPD: ${ipd.roundToInt()} mm", color = Color.White, fontSize = 11.sp)
                 Slider(value = ipd, onValueChange = { ipd = it }, valueRange = 48f..72f)
-                Text("Correção das lentes ${(lensStrength * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
+                Text("Distorção radial: ${(lensStrength * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
                 Slider(value = lensStrength, onValueChange = { lensStrength = it }, valueRange = 0f..0.35f)
+                Text("Olho esquerdo • centro horizontal: ${(leftLensX * 100).roundToInt()}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = leftLensX, onValueChange = { leftLensX = it }, valueRange = -0.12f..0.12f)
+                Text("Olho esquerdo • centro vertical: ${(leftLensY * 100).roundToInt()}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = leftLensY, onValueChange = { leftLensY = it }, valueRange = -0.12f..0.12f)
+                Text("Olho direito • centro horizontal: ${(rightLensX * 100).roundToInt()}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = rightLensX, onValueChange = { rightLensX = it }, valueRange = -0.12f..0.12f)
+                Text("Olho direito • centro vertical: ${(rightLensY * 100).roundToInt()}", color = Color.LightGray, fontSize = 10.sp)
+                Slider(value = rightLensY, onValueChange = { rightLensY = it }, valueRange = -0.12f..0.12f)
             }
         }
     } else {
