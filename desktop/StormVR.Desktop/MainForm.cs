@@ -429,7 +429,9 @@ public sealed class MainForm : Form
                     encoder = CreateH264Encoder(socket, token, requested.Width, requested.Height, requested.BitrateKbps);
                     if (encoder is null)
                     {
-                        SetStatus("Não foi possível reiniciar H.264 • transmissão encerrada");
+                        SetStatus("H.264 não conseguiu aplicar o novo perfil • usando JPEG como segurança");
+                        await Send(socket, new { version = 1, type = "stream_info", framing = "SVF1", codec = "jpeg", layout = "mono", source = "desktop_fallback", targetFps = 12, maxWidth = 960 }, token);
+                        await StreamDesktop(socket, token, settings, false);
                         return;
                     }
                     active = requested;
@@ -450,6 +452,7 @@ public sealed class MainForm : Form
         catch (OperationCanceledException) { }
         catch (WebSocketException) { }
         catch (IOException) { }
+        catch (Exception ex) { SetStatus($"Falha no streaming H.264: {ex.Message}"); }
         finally
         {
             if (encoder is not null) await encoder.DisposeAsync();
