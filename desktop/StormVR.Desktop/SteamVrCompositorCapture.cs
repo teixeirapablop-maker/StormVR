@@ -68,8 +68,15 @@ internal sealed class SteamVrCompositorCapture : IDisposable
 
     public async Task<byte[]> ReadJpegAsync(int maxWidth, long quality, CancellationToken token)
     {
+        using var frameTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        frameTimeout.CancelAfter(TimeSpan.FromSeconds(3));
+        var frameToken = frameTimeout.Token;
         var header = new byte[16];
-        await ReadExactlyAsync(_stream, header, token);
+        try { await ReadExactlyAsync(_stream, header, frameToken); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("O compositor SteamVR não entregou um frame em 3 segundos.");
+        }
         if (header[0] != 'S' || header[1] != 'V' || header[2] != 'R' || header[3] != '1')
             throw new InvalidDataException("Cabeçalho inválido recebido da ponte do compositor.");
 
@@ -81,7 +88,11 @@ internal sealed class SteamVrCompositorCapture : IDisposable
             throw new InvalidDataException("Dimensões ou tamanho de frame inválidos na ponte do compositor.");
 
         var pixels = new byte[payloadLength];
-        await ReadExactlyAsync(_stream, pixels, token);
+        try { await ReadExactlyAsync(_stream, pixels, frameToken); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("O compositor SteamVR interrompeu a entrega de um frame.");
+        }
         using var source = new Bitmap(width, height, PixelFormat.Format32bppArgb);
         var rect = new Rectangle(0, 0, width, height);
         var locked = source.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
