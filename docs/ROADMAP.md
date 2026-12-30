@@ -63,3 +63,8 @@ The Android head-tracking path remaps Rotation Vector orientation to the active 
 
 Only mark runtime features complete after implementation and validation on target hardware. A successful CI build proves compilation, not device-to-device behavior.
 \n\nThe Windows stereo test source renders a procedural 3D scene twice per frame with a fixed 64 mm eye separation, packs the independent views as JPEG SBS, and uses the latest validated phone orientation quaternion for camera rotation. It is a test/calibration scene, not an OpenXR HMD driver, 6DoF tracker, or stereo conversion for arbitrary desktop applications.\n\n\nThe OpenVR bridge registers a virtual HMD with SteamVR and forwards the phone's orientation quaternion over loopback UDP. OpenXR applications can potentially use it through SteamVR's OpenXR runtime once the driver is installed and selected. The current prototype does not yet capture compositor eye textures for delivery to the phone; this is the next required rendering integration.\n
+
+## Compositor streaming optimization
+- [x] Pack left/right D3D11 readbacks directly into the final SBS buffer, removing two intermediate eye buffers and an extra full-frame packing pass.
+- [x] Report compositor stream FPS, capture/conversion time, and WebSocket send time in the Windows host UI.
+- [ ] Profile GPU readback stalls and end-to-end latency on the target SteamVR PC; asynchronous staging/query pipeline remains a future optimization if measurements justify it.
