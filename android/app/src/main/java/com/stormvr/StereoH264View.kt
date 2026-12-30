@@ -39,6 +39,7 @@ internal class StereoH264View(
     }
 
     fun setLayout(sideBySide: Boolean) { renderer.sideBySide = sideBySide }
+    fun setVideoSize(width: Int, height: Int) { queueEvent { decoderTexture?.setDefaultBufferSize(width.coerceAtLeast(2), height.coerceAtLeast(2)) } }
     fun setLensStrength(value: Float) { renderer.lensStrength = value.coerceIn(0f, 0.35f) }
     fun setIpd(value: Float) { renderer.ipd = value.coerceIn(48f, 72f) }
 
