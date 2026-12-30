@@ -23,7 +23,7 @@ internal sealed class DesktopAudioCapture : IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        var format = _capture.WaveFormat;
+        var format = _capture.WaveFormat.AsStandardWaveFormat();
         var bytesPerSample = format.BitsPerSample / 8;
         if (bytesPerSample <= 0 || e.BytesRecorded < bytesPerSample * format.Channels) return;
         var frames = e.BytesRecorded / (bytesPerSample * format.Channels);
