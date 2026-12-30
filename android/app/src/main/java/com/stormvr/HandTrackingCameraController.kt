@@ -57,7 +57,7 @@ class HandTrackingCameraController(
 
     fun bind(previewView: PreviewView, owner: LifecycleOwner) {
         if (closed) return
-        previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
+        previewView.scaleType = PreviewView.ScaleType.FIT_CENTER
         status("Preparando rastreamento local…")
         prepareModel {
             if (closed) return@prepareModel
