@@ -128,6 +128,9 @@ class HandTrackingEngine(
         velocityX = 0f
         velocityY = 0f
         lastOutputTimestamp = 0L
+        yawOffset = 0f
+        pitchOffset = 0f
+        lastOrientation = Orientation(0f, 0f)
     }
 
     @Synchronized
