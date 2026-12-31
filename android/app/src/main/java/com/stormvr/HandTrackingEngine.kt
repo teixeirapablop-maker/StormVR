@@ -81,6 +81,11 @@ class HandTrackingEngine(
     private val yFilter = OneEuroFilter()
     private var neutralX = 0.5f
     private var neutralY = 0.5f
+    private var calibratedMinX = 0.15f
+    private var calibratedMaxX = 0.85f
+    private var calibratedMinY = 0.15f
+    private var calibratedMaxY = 0.85f
+    private var hasSpatialCalibration = false
     private var lastX = 0f
     private var lastY = 0f
     private var lastTimestamp = 0L
@@ -157,6 +162,36 @@ class HandTrackingEngine(
         return lastOrientation
     }
 
+    /** Apply measured normalized camera bounds captured by the guided five-point calibration. */
+    @Synchronized
+    fun configureSpatialBounds(centerX: Float, centerY: Float, minX: Float, maxX: Float, minY: Float, maxY: Float) {
+        val safeMinX = minX.coerceIn(0f, 0.95f)
+        val safeMaxX = maxX.coerceIn(0.05f, 1f)
+        val safeMinY = minY.coerceIn(0f, 0.95f)
+        val safeMaxY = maxY.coerceIn(0.05f, 1f)
+        if (safeMaxX - safeMinX < 0.08f || safeMaxY - safeMinY < 0.08f ||
+            centerX <= safeMinX || centerX >= safeMaxX || centerY <= safeMinY || centerY >= safeMaxY) return
+        neutralX = centerX.coerceIn(safeMinX + 0.01f, safeMaxX - 0.01f)
+        neutralY = centerY.coerceIn(safeMinY + 0.01f, safeMaxY - 0.01f)
+        calibratedMinX = safeMinX
+        calibratedMaxX = safeMaxX
+        calibratedMinY = safeMinY
+        calibratedMaxY = safeMaxY
+        hasSpatialCalibration = true
+        xFilter.reset(); yFilter.reset(); hasSample = false; lastTimestamp = 0L
+        lastOrientation = Orientation(0f, 0f)
+    }
+
+    @Synchronized
+    fun clearSpatialCalibration() {
+        hasSpatialCalibration = false
+        calibratedMinX = 0.15f; calibratedMaxX = 0.85f
+        calibratedMinY = 0.15f; calibratedMaxY = 0.85f
+        neutralX = 0.5f; neutralY = 0.5f
+        xFilter.reset(); yFilter.reset(); hasSample = false; lastTimestamp = 0L
+        lastOrientation = Orientation(0f, 0f)
+    }
+
     @Synchronized
     fun recenter(x: Float = lastX, y: Float = lastY) {
         if (!hasSample) return
@@ -192,14 +227,20 @@ class HandTrackingEngine(
     }
 
     private fun orientationFor(x: Float, y: Float): Orientation {
-        var dx = x - neutralX
-        var dy = y - neutralY
+        var dx = if (hasSpatialCalibration) {
+            val extent = if (x < neutralX) neutralX - calibratedMinX else calibratedMaxX - neutralX
+            (x - neutralX) / extent.coerceAtLeast(0.04f) * 0.5f
+        } else (x - neutralX) * 2f
+        var dy = if (hasSpatialCalibration) {
+            val extent = if (y < neutralY) neutralY - calibratedMinY else calibratedMaxY - neutralY
+            (y - neutralY) / extent.coerceAtLeast(0.04f) * 0.5f
+        } else (y - neutralY) * 2f
         if (invertHorizontal) dx = -dx
         if (invertVertical) dy = -dy
         if (abs(dx) < deadZone) dx = 0f
         if (abs(dy) < deadZone) dy = 0f
-        val yaw = ((dx / 0.5f) * horizontalRangeDegrees).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees)
-        val pitch = ((-dy / 0.5f) * verticalRangeDegrees).coerceIn(-verticalRangeDegrees, verticalRangeDegrees)
+        val yaw = (dx * horizontalRangeDegrees).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees)
+        val pitch = (-dy * verticalRangeDegrees).coerceIn(-verticalRangeDegrees, verticalRangeDegrees)
         return Orientation(yaw, pitch)
     }
 }
