@@ -93,17 +93,22 @@ class HandTrackingEngine(
     private var invertHorizontal = false
     private var invertVertical = false
     private var responseProfile = 1
+    private var velocityX = 0f
+    private var velocityY = 0f
+    private var lastOutputTimestamp = 0L
+    private var maximumAngularSpeed = 360f
     private var lastOrientation = Orientation(0f, 0f)
     private var awaitingReacquisition = false
 
     @Synchronized
     fun configureResponse(profile: Int) {
         responseProfile = profile.coerceIn(0, 2)
-        val (cutoff, beta) = when (responseProfile) {
-            0 -> 2.0f to 0.12f // smoother, with more filtering
-            2 -> 4.5f to 0.35f // faster response during quick movements
-            else -> 3.0f to 0.22f
+        val (cutoff, beta, slewRate) = when (responseProfile) {
+            0 -> Triple(2.0f, 0.12f, 220f) // prioritize stability
+            2 -> Triple(4.5f, 0.35f, 540f) // allow fast view turns
+            else -> Triple(3.0f, 0.22f, 360f)
         }
+        maximumAngularSpeed = slewRate
         xFilter.configure(cutoff, beta)
         yFilter.configure(cutoff, beta)
     }
@@ -118,6 +123,9 @@ class HandTrackingEngine(
         yFilter.reset()
         hasSample = false
         lastTimestamp = 0L
+        velocityX = 0f
+        velocityY = 0f
+        lastOutputTimestamp = 0L
     }
 
     @Synchronized
@@ -142,23 +150,39 @@ class HandTrackingEngine(
             lastY = safeY
             lastTimestamp = timestampNanos
             hasSample = true
+            velocityX = 0f
+            velocityY = 0f
+            lastOutputTimestamp = timestampNanos
             lastOrientation = orientationFor(safeX, safeY)
             return lastOrientation
         }
 
         val dt = ((timestampNanos - lastTimestamp) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
-        val vx = ((safeX - lastX) / dt).coerceIn(-4f, 4f)
-        val vy = ((safeY - lastY) / dt).coerceIn(-4f, 4f)
+        val rawVx = ((safeX - lastX) / dt).coerceIn(-2.5f, 2.5f)
+        val rawVy = ((safeY - lastY) / dt).coerceIn(-2.5f, 2.5f)
+        // Smooth the velocity estimate so camera landmark noise is not amplified by prediction.
+        val velocityAlpha = (dt / (0.045f + dt)).coerceIn(0.08f, 0.7f)
+        velocityX += velocityAlpha * (rawVx - velocityX)
+        velocityY += velocityAlpha * (rawVy - velocityY)
         lastX = safeX
         lastY = safeY
         lastTimestamp = timestampNanos
 
-        val lead = predictionSeconds.coerceIn(0f, 0.035f)
-        val predictedX = (safeX + vx * lead).coerceIn(0f, 1f)
-        val predictedY = (safeY + vy * lead).coerceIn(0f, 1f)
+        val lead = predictionSeconds.coerceIn(0f, 0.018f)
+        val predictedX = (safeX + velocityX * lead).coerceIn(0f, 1f)
+        val predictedY = (safeY + velocityY * lead).coerceIn(0f, 1f)
         val filteredX = xFilter.update(predictedX, timestampNanos)
         val filteredY = yFilter.update(predictedY, timestampNanos)
-        lastOrientation = orientationFor(filteredX, filteredY)
+        val target = orientationFor(filteredX, filteredY)
+        val outputDt = if (lastOutputTimestamp > 0L) {
+            ((timestampNanos - lastOutputTimestamp) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+        } else dt
+        val maximumStep = maximumAngularSpeed * outputDt
+        lastOrientation = Orientation(
+            lastOrientation.yaw + (target.yaw - lastOrientation.yaw).coerceIn(-maximumStep, maximumStep),
+            lastOrientation.pitch + (target.pitch - lastOrientation.pitch).coerceIn(-maximumStep, maximumStep)
+        )
+        lastOutputTimestamp = timestampNanos
         return lastOrientation
     }
 
@@ -179,6 +203,7 @@ class HandTrackingEngine(
         calibratedMaxY = safeMaxY
         hasSpatialCalibration = true
         xFilter.reset(); yFilter.reset(); hasSample = false; lastTimestamp = 0L
+        velocityX = 0f; velocityY = 0f; lastOutputTimestamp = 0L
         lastOrientation = Orientation(0f, 0f)
     }
 
@@ -189,6 +214,7 @@ class HandTrackingEngine(
         calibratedMinY = 0.15f; calibratedMaxY = 0.85f
         neutralX = 0.5f; neutralY = 0.5f
         xFilter.reset(); yFilter.reset(); hasSample = false; lastTimestamp = 0L
+        velocityX = 0f; velocityY = 0f; lastOutputTimestamp = 0L
         lastOrientation = Orientation(0f, 0f)
     }
 
@@ -209,6 +235,9 @@ class HandTrackingEngine(
         yFilter.reset()
         hasSample = false
         lastTimestamp = 0L
+        velocityX = 0f
+        velocityY = 0f
+        lastOutputTimestamp = 0L
         awaitingReacquisition = true
     }
 
@@ -220,10 +249,19 @@ class HandTrackingEngine(
         lastTimestamp = 0L
         lastX = 0f
         lastY = 0f
+        velocityX = 0f
+        velocityY = 0f
+        lastOutputTimestamp = 0L
         neutralX = 0.5f
         neutralY = 0.5f
         lastOrientation = Orientation(0f, 0f)
         awaitingReacquisition = false
+    }
+
+    private fun softDeadZone(value: Float, zone: Float): Float {
+        val magnitude = abs(value)
+        if (magnitude <= zone) return 0f
+        return kotlin.math.sign(value) * ((magnitude - zone) / (1f - zone)).coerceIn(0f, 1f)
     }
 
     private fun orientationFor(x: Float, y: Float): Orientation {
@@ -237,8 +275,8 @@ class HandTrackingEngine(
         } else (y - neutralY) * 2f
         if (invertHorizontal) dx = -dx
         if (invertVertical) dy = -dy
-        if (abs(dx) < deadZone) dx = 0f
-        if (abs(dy) < deadZone) dy = 0f
+        dx = softDeadZone(dx, deadZone)
+        dy = softDeadZone(dy, deadZone)
         val yaw = (dx * horizontalRangeDegrees).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees)
         val pitch = (-dy * verticalRangeDegrees).coerceIn(-verticalRangeDegrees, verticalRangeDegrees)
         return Orientation(yaw, pitch)
