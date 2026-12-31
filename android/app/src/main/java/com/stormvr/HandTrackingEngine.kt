@@ -97,6 +97,8 @@ class HandTrackingEngine(
     private var velocityY = 0f
     private var lastOutputTimestamp = 0L
     private var maximumAngularSpeed = 360f
+    private var yawOffset = 0f
+    private var pitchOffset = 0f
     private var lastOrientation = Orientation(0f, 0f)
     private var awaitingReacquisition = false
 
@@ -139,11 +141,12 @@ class HandTrackingEngine(
             xFilter.reset()
             yFilter.reset()
             if (awaitingReacquisition) {
-                // Re-anchor the new hand position to the last valid view orientation.
-                val signedYaw = if (invertHorizontal) -lastOrientation.yaw else lastOrientation.yaw
-                val signedPitch = if (invertVertical) -lastOrientation.pitch else lastOrientation.pitch
-                neutralX = (safeX - signedYaw / horizontalRangeDegrees * 0.5f).coerceIn(-0.5f, 1.5f)
-                neutralY = (safeY + signedPitch / verticalRangeDegrees * 0.5f).coerceIn(-0.5f, 1.5f)
+                // Re-anchor at the current palm position and carry the last view pose as an offset.
+                // This works with both default and measured spatial bounds without a coordinate jump.
+                neutralX = safeX
+                neutralY = safeY
+                yawOffset = lastOrientation.yaw
+                pitchOffset = lastOrientation.pitch
                 awaitingReacquisition = false
             }
             lastX = safeX
@@ -204,6 +207,8 @@ class HandTrackingEngine(
         hasSpatialCalibration = true
         xFilter.reset(); yFilter.reset(); hasSample = false; lastTimestamp = 0L
         velocityX = 0f; velocityY = 0f; lastOutputTimestamp = 0L
+        yawOffset = 0f
+        pitchOffset = 0f
         lastOrientation = Orientation(0f, 0f)
     }
 
@@ -213,6 +218,7 @@ class HandTrackingEngine(
         calibratedMinX = 0.15f; calibratedMaxX = 0.85f
         calibratedMinY = 0.15f; calibratedMaxY = 0.85f
         neutralX = 0.5f; neutralY = 0.5f
+        yawOffset = 0f; pitchOffset = 0f
         xFilter.reset(); yFilter.reset(); hasSample = false; lastTimestamp = 0L
         velocityX = 0f; velocityY = 0f; lastOutputTimestamp = 0L
         lastOrientation = Orientation(0f, 0f)
@@ -223,6 +229,8 @@ class HandTrackingEngine(
         if (!hasSample) return
         neutralX = x.coerceIn(0f, 1f)
         neutralY = y.coerceIn(0f, 1f)
+        yawOffset = 0f
+        pitchOffset = 0f
         lastOrientation = Orientation(0f, 0f)
         awaitingReacquisition = false
     }
@@ -254,6 +262,8 @@ class HandTrackingEngine(
         lastOutputTimestamp = 0L
         neutralX = 0.5f
         neutralY = 0.5f
+        yawOffset = 0f
+        pitchOffset = 0f
         lastOrientation = Orientation(0f, 0f)
         awaitingReacquisition = false
     }
@@ -279,6 +289,9 @@ class HandTrackingEngine(
         dy = softDeadZone(dy, deadZone)
         val yaw = (dx * horizontalRangeDegrees).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees)
         val pitch = (-dy * verticalRangeDegrees).coerceIn(-verticalRangeDegrees, verticalRangeDegrees)
-        return Orientation(yaw, pitch)
+        return Orientation(
+            (yaw + yawOffset).coerceIn(-horizontalRangeDegrees, horizontalRangeDegrees),
+            (pitch + pitchOffset).coerceIn(-verticalRangeDegrees, verticalRangeDegrees)
+        )
     }
 }
