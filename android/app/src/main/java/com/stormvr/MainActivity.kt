@@ -318,6 +318,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         handInvertVertical = invertY
                         handTrackingEngine.configure(horizontal, vertical, invertX, invertY)
                     },
+                    onHandSpatialCalibrationChange = { cx, cy, minX, maxX, minY, maxY ->
+                        if (cx >= 0f) handTrackingEngine.configureSpatialBounds(cx, cy, minX, maxX, minY, maxY)
+                        else handTrackingEngine.clearSpatialCalibration()
+                    },
                     onRecenter = ::recenterTracking,
                     onPanoramaCreated = { panoramaView = it },
                     onVideoSurfaceCreated = ::onVideoSurfaceCreated,
@@ -943,6 +947,7 @@ private fun HomeScreen(
     handHorizontalRange: Float, handVerticalRange: Float, handInvertHorizontal: Boolean, handInvertVertical: Boolean, handResponseProfile: Int,
     onHandResponseChange: (Int) -> Unit,
     onHandCalibrationChange: (Float, Float, Boolean, Boolean) -> Unit,
+    onHandSpatialCalibrationChange: (Float, Float, Float, Float, Float, Float) -> Unit,
     onRecenter: () -> Unit,
     onPanoramaCreated: (PanoramaView) -> Unit,
     onVideoSurfaceCreated: (Surface) -> Unit,
@@ -961,12 +966,30 @@ private fun HomeScreen(
     var handInvertX by remember(handPrefs) { mutableStateOf(handPrefs.getBoolean("invert_x", false)) }
     var handInvertY by remember(handPrefs) { mutableStateOf(handPrefs.getBoolean("invert_y", false)) }
     var handResponse by remember(handPrefs) { mutableIntStateOf(handPrefs.getInt("response_profile", 1).coerceIn(0, 2)) }
+    var spatialCenterX by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("spatial_center_x", -1f)) }
+    var spatialCenterY by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("spatial_center_y", -1f)) }
+    var spatialMinX by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("spatial_min_x", -1f)) }
+    var spatialMaxX by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("spatial_max_x", -1f)) }
+    var spatialMinY by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("spatial_min_y", -1f)) }
+    var spatialMaxY by remember(handPrefs) { mutableFloatStateOf(handPrefs.getFloat("spatial_max_y", -1f)) }
+    var guidedCalibrationStep by remember { mutableIntStateOf(-1) }
+    val guidedCalibrationPoints = remember { mutableStateListOf<Pair<Float, Float>>() }
+    val guidedCalibrationLabels = listOf("Centro", "Extremo esquerdo", "Extremo direito", "Extremo superior", "Extremo inferior")
     LaunchedEffect(handHorizontal, handVertical, handInvertX, handInvertY, handResponse) {
         handPrefs.edit().putFloat("horizontal_range", handHorizontal).putFloat("vertical_range", handVertical)
             .putBoolean("invert_x", handInvertX).putBoolean("invert_y", handInvertY)
             .putInt("response_profile", handResponse).apply()
         onHandCalibrationChange(handHorizontal, handVertical, handInvertX, handInvertY)
         onHandResponseChange(handResponse)
+    }
+    LaunchedEffect(spatialCenterX, spatialCenterY, spatialMinX, spatialMaxX, spatialMinY, spatialMaxY) {
+        handPrefs.edit().putFloat("spatial_center_x", spatialCenterX).putFloat("spatial_center_y", spatialCenterY)
+            .putFloat("spatial_min_x", spatialMinX).putFloat("spatial_max_x", spatialMaxX)
+            .putFloat("spatial_min_y", spatialMinY).putFloat("spatial_max_y", spatialMaxY).apply()
+        if (spatialCenterX >= 0f && spatialCenterY >= 0f && spatialMinX >= 0f && spatialMaxX > spatialMinX &&
+            spatialMinY >= 0f && spatialMaxY > spatialMinY) {
+            onHandSpatialCalibrationChange(spatialCenterX, spatialCenterY, spatialMinX, spatialMaxX, spatialMinY, spatialMaxY)
+        } else onHandSpatialCalibrationChange(-1f, -1f, -1f, -1f, -1f, -1f)
     }
     var ip by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -1321,6 +1344,61 @@ private fun HomeScreen(
                             color = Violet, fontSize = 11.sp
                         )
                         Text("Se a prévia ficar preta ou não detectar a mão, confira se o encaixe do Shinecon não está cobrindo a câmera traseira.", color = Color(0xFFFFC978), fontSize = 10.sp)
+                        Text("CALIBRAÇÃO GUIADA DA MÃO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(
+                            when {
+                                guidedCalibrationStep in 0..4 -> "Etapa ${guidedCalibrationStep + 1}/5: ${guidedCalibrationLabels[guidedCalibrationStep]}. Posicione a palma e toque em Capturar."
+                                guidedCalibrationStep == 5 -> "Calibração concluída • limites espaciais salvos neste aparelho."
+                                spatialCenterX >= 0f -> "Perfil espacial personalizado ativo."
+                                else -> "Faça 5 capturas: centro, esquerda, direita, cima e baixo."
+                            },
+                            color = if (guidedCalibrationStep == 5 || spatialCenterX >= 0f) Color(0xFF72E6A5) else Color.Gray,
+                            fontSize = 10.sp
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { guidedCalibrationPoints.clear(); guidedCalibrationStep = 0 },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(if (guidedCalibrationStep in 0..4) "Reiniciar" else "Iniciar calibração") }
+                            Button(
+                                onClick = {
+                                    if (handCursorX >= 0f && handCursorY >= 0f && guidedCalibrationStep in 0..4) {
+                                        guidedCalibrationPoints.add(handCursorX to handCursorY)
+                                        if (guidedCalibrationPoints.size == 5) {
+                                            val center = guidedCalibrationPoints[0]
+                                            val left = guidedCalibrationPoints[1]
+                                            val right = guidedCalibrationPoints[2]
+                                            val top = guidedCalibrationPoints[3]
+                                            val bottom = guidedCalibrationPoints[4]
+                                            val minX = minOf(left.first, right.first)
+                                            val maxX = maxOf(left.first, right.first)
+                                            val minY = minOf(top.second, bottom.second)
+                                            val maxY = maxOf(top.second, bottom.second)
+                                            if (center.first > minX && center.first < maxX && center.second > minY && center.second < maxY &&
+                                                maxX - minX >= 0.08f && maxY - minY >= 0.08f) {
+                                                spatialCenterX = center.first; spatialCenterY = center.second
+                                                spatialMinX = minX; spatialMaxX = maxX
+                                                spatialMinY = minY; spatialMaxY = maxY
+                                                guidedCalibrationStep = 5
+                                            } else {
+                                                guidedCalibrationPoints.clear()
+                                                guidedCalibrationStep = 0
+                                            }
+                                        } else guidedCalibrationStep = guidedCalibrationPoints.size
+                                    }
+                                },
+                                enabled = guidedCalibrationStep in 0..4 && handCursorX >= 0f && handCursorY >= 0f,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Capturar posição") }
+                        }
+                        if (guidedCalibrationStep == 5 || spatialCenterX >= 0f) {
+                            TextButton(onClick = {
+                                spatialCenterX = -1f; spatialCenterY = -1f
+                                spatialMinX = -1f; spatialMaxX = -1f
+                                spatialMinY = -1f; spatialMaxY = -1f
+                                guidedCalibrationPoints.clear(); guidedCalibrationStep = -1
+                            }) { Text("Remover calibração espacial", color = Violet, fontSize = 10.sp) }
+                        }
                         Text("RESPOSTA DO RASTREAMENTO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = handResponse == 0, onClick = { handResponse = 0 }, label = { Text("Suave") })
